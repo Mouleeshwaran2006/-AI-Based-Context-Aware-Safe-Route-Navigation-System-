@@ -84,3 +84,8 @@ ios/build/
 # ================================
 .DS_Store
 Thumbs.db
+
+# ================================
+# Temporary / Scratch directories
+# ================================
+mobile-temp/
