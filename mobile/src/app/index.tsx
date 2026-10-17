@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -12,7 +12,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import BottomNavigation from '../components/common/BottomNavigation';
+import { auth } from '../services/auth';
 
 type RouteMode = 'safest' | 'all';
 
@@ -62,6 +64,7 @@ const DEMO_ROUTES: RouteOption[] = [
 
 export default function HomeScreen() {
   const router = useRouter();
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
 
   const [source, setSource] = useState('');
   const [destination, setDestination] = useState('');
@@ -69,6 +72,10 @@ export default function HomeScreen() {
   const [routesVisible, setRoutesVisible] = useState(false);
   const [selectedRoute, setSelectedRoute] = useState('route-1');
   const [journeyStarted, setJourneyStarted] = useState(false);
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, setCurrentUser);
+  }, []);
 
   const displayedRoutes =
     routeMode === 'safest'
@@ -167,9 +174,13 @@ export default function HomeScreen() {
 
           <Pressable
             style={styles.signInButton}
-            onPress={() => router.push('/login' as never)}
+            onPress={() =>
+              router.push((currentUser ? '/profile' : '/login') as never)
+            }
           >
-            <Text style={styles.signInText}>Sign in</Text>
+            <Text style={styles.signInText}>
+              {currentUser ? 'My profile' : 'Sign in'}
+            </Text>
           </Pressable>
         </View>
 

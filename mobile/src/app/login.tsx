@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   Pressable,
   SafeAreaView,
   StyleSheet,
@@ -9,8 +8,9 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { signInWithEmailAndPassword, type User } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from '../services/auth';
+import { syncUserProfile } from '../services/api';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -18,37 +18,52 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [canContinue, setCanContinue] = useState(false);
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
-      Alert.alert(
-        'Missing information',
-        'Enter your email address and password.',
-      );
+      setErrorMessage('Enter your email address and password.');
       return;
     }
 
     if (!isFirebaseConfigured) {
-      Alert.alert(
-        'Firebase Configuration Required',
-        'Firebase credentials have not been configured in .env yet. Please provide EXPO_PUBLIC_FIREBASE_API_KEY and EXPO_PUBLIC_FIREBASE_PROJECT_ID.',
+      setErrorMessage(
+        'Firebase is not configured. Add the Firebase Web API key and project ID to mobile/.env, then restart Expo.',
       );
       return;
     }
 
+    setLoading(true);
+    setErrorMessage(null);
+    setCanContinue(false);
+
+    let user: User;
     try {
-      setLoading(true);
-      await signInWithEmailAndPassword(
+      const credential = await signInWithEmailAndPassword(
         auth,
         email.trim(),
         password,
       );
-      router.replace('/');
+      user = credential.user;
     } catch (error) {
-      Alert.alert(
-        'Login failed',
+      setErrorMessage(
         error instanceof Error ? error.message : 'Unable to sign in.',
       );
+      setLoading(false);
+      return;
+    }
+
+    try {
+      await syncUserProfile(user);
+      router.replace('/profile');
+    } catch (error) {
+      setErrorMessage(
+        `You are signed in with Firebase, but your SafeRoute profile could not be synchronized: ${
+          error instanceof Error ? error.message : 'Unknown backend error.'
+        }`,
+      );
+      setCanContinue(true);
     } finally {
       setLoading(false);
     }
@@ -68,7 +83,10 @@ export default function LoginScreen() {
           placeholder="Email address"
           placeholderTextColor="#82918A"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(value) => {
+            setEmail(value);
+            setErrorMessage(null);
+          }}
           autoCapitalize="none"
           keyboardType="email-address"
         />
@@ -78,9 +96,18 @@ export default function LoginScreen() {
           placeholder="Password"
           placeholderTextColor="#82918A"
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(value) => {
+            setPassword(value);
+            setErrorMessage(null);
+          }}
           secureTextEntry
         />
+
+        {errorMessage ? (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {errorMessage}
+          </Text>
+        ) : null}
 
         <Pressable
           style={styles.button}
@@ -91,6 +118,12 @@ export default function LoginScreen() {
             {loading ? 'Signing in...' : 'Sign in'}
           </Text>
         </Pressable>
+
+        {canContinue ? (
+          <Pressable onPress={() => router.replace('/profile')}>
+            <Text style={styles.link}>Continue to your profile</Text>
+          </Pressable>
+        ) : null}
 
         <Pressable onPress={() => router.push('/register')}>
           <Text style={styles.link}>
@@ -128,6 +161,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginTop: 8,
     marginBottom: 25,
+  },
+  error: {
+    color: '#C83E42',
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: 12,
   },
   input: {
     backgroundColor: '#FFFFFF',

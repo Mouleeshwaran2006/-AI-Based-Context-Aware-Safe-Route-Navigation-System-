@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   Pressable,
   SafeAreaView,
   StyleSheet,
@@ -14,6 +13,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from '../services/auth';
+import { syncUserProfile } from '../services/api';
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -22,52 +22,61 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [firebaseAccountCreated, setFirebaseAccountCreated] = useState(false);
 
   const handleRegister = async () => {
     if (!name.trim() || !email.trim() || !password) {
-      Alert.alert(
-        'Missing information',
-        'Complete all fields.',
-      );
+      setErrorMessage('Complete all fields.');
       return;
     }
 
     if (password.length < 6) {
-      Alert.alert(
-        'Password too short',
-        'Use at least six characters.',
-      );
+      setErrorMessage('Use a password with at least six characters.');
       return;
     }
 
     if (!isFirebaseConfigured) {
-      Alert.alert(
-        'Firebase Configuration Required',
-        'Firebase credentials have not been configured in .env yet. Please provide EXPO_PUBLIC_FIREBASE_API_KEY and EXPO_PUBLIC_FIREBASE_PROJECT_ID.',
+      setErrorMessage(
+        'Firebase is not configured. Add the Firebase Web API key and project ID to mobile/.env, then restart Expo.',
       );
       return;
     }
 
+    let accountCreated = false;
     try {
       setLoading(true);
+      setErrorMessage(null);
+      setFirebaseAccountCreated(false);
 
       const result = await createUserWithEmailAndPassword(
         auth,
         email.trim(),
         password,
       );
+      accountCreated = true;
+      setFirebaseAccountCreated(true);
 
       await updateProfile(result.user, {
         displayName: name.trim(),
       });
 
-      router.replace('/');
+      // Synchronize newly created user with backend MongoDB profile
+      await syncUserProfile({
+        getIdToken: () => result.user.getIdToken(),
+        displayName: name.trim(),
+        phoneNumber: null,
+      });
+      router.replace('/profile');
     } catch (error) {
-      Alert.alert(
-        'Registration failed',
-        error instanceof Error
-          ? error.message
-          : 'Unable to create the account.',
+      setErrorMessage(
+        accountCreated
+          ? `Your Firebase account was created and you are signed in, but SafeRoute could not finish profile setup: ${
+              error instanceof Error ? error.message : 'Unknown backend error.'
+            }`
+          : error instanceof Error
+            ? error.message
+            : 'Unable to create the account.',
       );
     } finally {
       setLoading(false);
@@ -88,7 +97,10 @@ export default function RegisterScreen() {
           placeholder="Full name"
           placeholderTextColor="#82918A"
           value={name}
-          onChangeText={setName}
+          onChangeText={(value) => {
+            setName(value);
+            setErrorMessage(null);
+          }}
         />
 
         <TextInput
@@ -96,7 +108,10 @@ export default function RegisterScreen() {
           placeholder="Email address"
           placeholderTextColor="#82918A"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(value) => {
+            setEmail(value);
+            setErrorMessage(null);
+          }}
           autoCapitalize="none"
           keyboardType="email-address"
         />
@@ -106,9 +121,18 @@ export default function RegisterScreen() {
           placeholder="Password"
           placeholderTextColor="#82918A"
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(value) => {
+            setPassword(value);
+            setErrorMessage(null);
+          }}
           secureTextEntry
         />
+
+        {errorMessage ? (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {errorMessage}
+          </Text>
+        ) : null}
 
         <Pressable
           style={styles.button}
@@ -119,6 +143,12 @@ export default function RegisterScreen() {
             {loading ? 'Creating account...' : 'Create account'}
           </Text>
         </Pressable>
+
+        {firebaseAccountCreated ? (
+          <Pressable onPress={() => router.replace('/profile')}>
+            <Text style={styles.link}>Continue to your profile</Text>
+          </Pressable>
+        ) : null}
 
         <Pressable onPress={() => router.push('/login')}>
           <Text style={styles.link}>
@@ -156,6 +186,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginTop: 8,
     marginBottom: 25,
+  },
+  error: {
+    color: '#C83E42',
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: 12,
   },
   input: {
     backgroundColor: '#FFFFFF',
