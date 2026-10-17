@@ -1,7 +1,7 @@
 /**
- * Central error handler — always returns a consistent JSON shape.
- * Never exposes raw error details for 500s.
- */
+* Central error handler — always returns a consistent JSON shape.
+* Never exposes raw error details for 500s.
+*/
 function errorMiddleware(err, req, res, next) {
   console.error(err);
 
