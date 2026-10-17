@@ -6,3 +6,8 @@ coverage/
 dist/
 build/
 npm-debug.log*
+
+# Secrets and credentials
+*service-account*.json
+firebase-adminsdk*.json
+

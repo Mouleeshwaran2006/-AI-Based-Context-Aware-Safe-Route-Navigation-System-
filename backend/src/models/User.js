@@ -31,4 +31,21 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Virtual aliases for name and phone
+userSchema.virtual("name").get(function () {
+  return this.displayName;
+});
+userSchema.virtual("phone").get(function () {
+  return this.phoneNumber;
+});
+
+userSchema.set("toJSON", {
+  virtuals: true,
+  transform: (_doc, ret) => {
+    ret.id = ret._id;
+    delete ret.__v;
+    return ret;
+  },
+});
+
 module.exports = mongoose.model("User", userSchema);

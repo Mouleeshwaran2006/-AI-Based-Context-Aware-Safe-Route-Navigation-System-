@@ -1,32 +1,49 @@
 const admin = require("firebase-admin");
-const environment = require("./environment");
+const { getAuth } = require("firebase-admin/auth");
 
-let firebaseApp = null;
+let firebaseApp;
 
 function getFirebaseAdmin() {
-  if (firebaseApp) {
-    return firebaseApp;
+  if (!firebaseApp) {
+    const {
+      FIREBASE_PROJECT_ID,
+      FIREBASE_CLIENT_EMAIL,
+      FIREBASE_PRIVATE_KEY,
+    } = process.env;
+
+    if (
+      !FIREBASE_PROJECT_ID ||
+      !FIREBASE_CLIENT_EMAIL ||
+      !FIREBASE_PRIVATE_KEY
+    ) {
+      throw new Error("Firebase Admin credentials are missing.");
+    }
+
+    const certFn = admin.cert || (admin.credential && admin.credential.cert);
+    if (!certFn) {
+      throw new Error("Firebase Admin cert function is not available.");
+    }
+
+    firebaseApp = admin.initializeApp({
+      credential: certFn({
+        projectId: FIREBASE_PROJECT_ID,
+        clientEmail: FIREBASE_CLIENT_EMAIL,
+        privateKey: FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n"),
+      }),
+    });
+
+    // Provide backward-compatible .auth() method on the initialized app instance
+    if (!firebaseApp.auth) {
+      firebaseApp.auth = () => getAuth(firebaseApp);
+    }
   }
-
-  const { firebaseProjectId, firebaseClientEmail, firebasePrivateKey } =
-    environment;
-
-  if (!firebaseProjectId || !firebaseClientEmail || !firebasePrivateKey) {
-    throw new Error(
-      "Firebase Admin environment variables are not configured. " +
-        "Set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, and FIREBASE_PRIVATE_KEY in backend/.env."
-    );
-  }
-
-  firebaseApp = admin.initializeApp({
-    credential: admin.credential.cert({
-      projectId: firebaseProjectId,
-      clientEmail: firebaseClientEmail,
-      privateKey: firebasePrivateKey.replace(/\\n/g, "\n"),
-    }),
-  });
 
   return firebaseApp;
 }
 
-module.exports = { getFirebaseAdmin };
+function getFirebaseAuth() {
+  const app = getFirebaseAdmin();
+  return getAuth(app);
+}
+
+module.exports = { getFirebaseAdmin, getFirebaseAuth };
