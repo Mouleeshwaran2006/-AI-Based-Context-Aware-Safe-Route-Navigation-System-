@@ -26,15 +26,29 @@ npm install
 
 ### Environment Configuration
 
-Copy `.env.example` to `.env` and configure your API URL:
+Copy `.env.example` to `.env` and configure the Firebase client settings,
+backend URL, and map keys. Do not commit `.env`.
 
 ```bash
 cp .env.example .env
 ```
 
+The web map reads `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY`; restrict this client key
+to the Maps JavaScript API and your development/production website referrers.
+Android native maps read `GOOGLE_MAPS_ANDROID_API_KEY` at Expo config time;
+restrict that key to the Android Maps SDK and the app package/signing
+certificate. The backend's `GOOGLE_MAPS_API_KEY` is server-side and must only
+be configured in `backend/.env`, restricted to the Geocoding API and Routes
+API. Enable billing and the Maps JavaScript API, Maps SDK for Android,
+Geocoding API, and Routes API in the Google Cloud project.
+
+Routes and geocoding are requested through authenticated backend endpoints.
+The route UI currently requests driving alternatives and labels the safety
+assessment as unavailable until the AI service is integrated.
+
 Default settings:
 ```env
-API_BASE_URL=http://localhost:3000
+EXPO_PUBLIC_API_URL=http://localhost:5000/api
 ```
 
 ### Running the App

@@ -25,6 +25,7 @@ export type RouteOption = {
   safetyScore: number | null;
   riskLevel: RouteRiskLevel;
   coordinates: Coordinate[];
+  encodedPolyline?: string;
   segments?: RouteSegment[];
   isRecommended?: boolean;
 };

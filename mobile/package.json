@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "dependencies": {
     "@expo/ui": "~57.0.23",
+    "@googlemaps/js-api-loader": "^2.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "axios": "^1.20.0",
     "expo": "~57.0.28",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "@types/google.maps": "^3.58.1",
     "typescript": "~6.0.3"
   },
   "scripts": {

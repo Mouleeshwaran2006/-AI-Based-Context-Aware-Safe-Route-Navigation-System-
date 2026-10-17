@@ -1,4 +1,5 @@
 import React from 'react';
+import { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import MapView, {
   Marker,
@@ -16,6 +17,7 @@ type Props = {
   destination: Coordinate | null;
   routes: RouteOption[];
   selectedRouteId: string | null;
+  onRouteSelect: (routeId: string) => void;
 };
 
 const DEFAULT_REGION: Region = {
@@ -50,7 +52,10 @@ export default function RouteMap({
   destination,
   routes,
   selectedRouteId,
+  onRouteSelect,
 }: Props) {
+  const mapRef = useRef<MapView | null>(null);
+  const selectedRoute = routes.find((route) => route.id === selectedRouteId);
   const initialRegion = origin
     ? {
         ...origin,
@@ -59,9 +64,33 @@ export default function RouteMap({
       }
     : DEFAULT_REGION;
 
+  useEffect(() => {
+    if (selectedRoute && selectedRoute.coordinates.length >= 2) {
+      mapRef.current?.fitToCoordinates(selectedRoute.coordinates, {
+        edgePadding: { top: 48, right: 40, bottom: 48, left: 40 },
+        animated: true,
+      });
+      return;
+    }
+
+    if (!origin) {
+      return;
+    }
+
+    mapRef.current?.animateToRegion(
+      {
+        ...origin,
+        latitudeDelta: 0.04,
+        longitudeDelta: 0.04,
+      },
+      400,
+    );
+  }, [origin, selectedRoute]);
+
   return (
     <View style={styles.container}>
       <MapView
+        ref={mapRef}
         style={styles.map}
         initialRegion={initialRegion}
         provider={PROVIDER_GOOGLE}
@@ -99,6 +128,8 @@ export default function RouteMap({
               lineCap="round"
               lineJoin="round"
               zIndex={selected ? 2 : 1}
+              tappable
+              onPress={() => onRouteSelect(route.id)}
             />
           );
         })}
