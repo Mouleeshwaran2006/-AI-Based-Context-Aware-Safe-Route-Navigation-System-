@@ -3,6 +3,7 @@ const {
   geocodeAddress,
   getRouteAlternatives,
 } = require("../services/maps.service");
+const { assessRoutesWithContext } = require("../services/safety.service");
 
 const validCoordinate = (point) =>
   point &&
@@ -34,16 +35,30 @@ async function searchDestination(req, res, next) {
 
 async function getRoutes(req, res, next) {
   try {
-    const { source, destination } = req.body || {};
+    const { source, destination, timeOfDay } = req.body || {};
 
     if (!validCoordinate(source) || !validCoordinate(destination)) {
       throw new ApiError(400, "Valid source and destination coordinates are required.");
     }
 
-    const routes = await getRouteAlternatives(source, destination);
+    // 1. Fetch route alternatives from Google Routes API
+    const rawRoutes = await getRouteAlternatives(source, destination);
+
+    // 2. Perform Context-Aware AI Risk Assessment & Ranking
+    const assessedRoutes = await assessRoutesWithContext(rawRoutes, {
+      origin: source,
+      destination,
+      timeOfDay,
+    });
+
+    const recommended = assessedRoutes.find((r) => r.isRecommended) || assessedRoutes[0];
+
     res.status(200).json({
       success: true,
-      routes,
+      count: assessedRoutes.length,
+      routes: assessedRoutes,
+      recommendedRouteId: recommended ? recommended.id : null,
+      evaluatedAt: new Date().toISOString(),
     });
   } catch (error) {
     next(error);

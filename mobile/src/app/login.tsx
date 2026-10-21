@@ -56,7 +56,7 @@ export default function LoginScreen() {
 
     try {
       await syncUserProfile(user);
-      router.replace('/profile');
+      router.replace('/profile' as never);
     } catch (error) {
       setErrorMessage(
         `You are signed in with Firebase, but your SafeRoute profile could not be synchronized: ${
@@ -120,12 +120,12 @@ export default function LoginScreen() {
         </Pressable>
 
         {canContinue ? (
-          <Pressable onPress={() => router.replace('/profile')}>
+          <Pressable onPress={() => router.replace('/profile' as never)}>
             <Text style={styles.link}>Continue to your profile</Text>
           </Pressable>
         ) : null}
 
-        <Pressable onPress={() => router.push('/register')}>
+        <Pressable onPress={() => router.push('/register' as never)}>
           <Text style={styles.link}>
             Create a new account
           </Text>

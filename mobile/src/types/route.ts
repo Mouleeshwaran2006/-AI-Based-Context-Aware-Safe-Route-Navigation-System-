@@ -10,6 +10,14 @@ export type RouteRiskLevel =
   | 'HIGH'
   | 'UNKNOWN';
 
+export type FactorBreakdown = {
+  incident_factor?: number;
+  crowd_risk?: number;
+  time_factor?: number;
+  emergency_access?: number;
+  lighting_level?: number;
+};
+
 export type RouteSegment = {
   id: string;
   coordinates: Coordinate[];
@@ -23,9 +31,12 @@ export type RouteOption = {
   distanceMeters: number;
   durationSeconds: number;
   safetyScore: number | null;
+  riskScore?: number | null;
   riskLevel: RouteRiskLevel;
   coordinates: Coordinate[];
   encodedPolyline?: string;
+  factorBreakdown?: FactorBreakdown;
+  recommendations?: string[];
   segments?: RouteSegment[];
   isRecommended?: boolean;
 };
@@ -33,6 +44,7 @@ export type RouteOption = {
 export type JourneyRequest = {
   origin: Coordinate;
   destination: Coordinate;
-  mode: 'SAFEST' | 'ALL';
+  mode?: 'SAFEST' | 'ALL';
   departureTime?: string;
+  timeOfDay?: string;
 };
