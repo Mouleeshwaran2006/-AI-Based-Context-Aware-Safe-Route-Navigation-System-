@@ -67,7 +67,7 @@ export default function RegisterScreen() {
         displayName: name.trim(),
         phoneNumber: null,
       });
-      router.replace('/profile' as never);
+      router.replace('/profile');
     } catch (error) {
       setErrorMessage(
         accountCreated
@@ -145,12 +145,12 @@ export default function RegisterScreen() {
         </Pressable>
 
         {firebaseAccountCreated ? (
-          <Pressable onPress={() => router.replace('/profile' as never)}>
+          <Pressable onPress={() => router.replace('/profile')}>
             <Text style={styles.link}>Continue to your profile</Text>
           </Pressable>
         ) : null}
 
-        <Pressable onPress={() => router.push('/login' as never)}>
+        <Pressable onPress={() => router.push('/login')}>
           <Text style={styles.link}>
             Already registered? Sign in
           </Text>

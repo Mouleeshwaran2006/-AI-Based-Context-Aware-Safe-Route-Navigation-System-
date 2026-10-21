@@ -85,89 +85,61 @@ export default function HomeScreen() {
   const handleFindRoutes = () => {
     Keyboard.dismiss();
 
-    if (!destination.trim()) {
+    if (!source.trim() || !destination.trim()) {
       Alert.alert(
-        'Enter Destination',
-        'Please enter a destination to search for safe routes.',
+        'Enter your journey',
+        'Please enter both your starting point and destination.',
       );
       return;
     }
 
-    // Navigate to the interactive map with route risk assessment
-    router.push({
-      pathname: '/map' as any,
-      params: {
-        destQuery: destination.trim(),
-      },
-    });
+    if (source.trim().toLowerCase() === destination.trim().toLowerCase()) {
+      Alert.alert(
+        'Check your locations',
+        'Your starting point and destination appear to be the same.',
+      );
+      return;
+    }
+
+    setRoutesVisible(true);
+    setJourneyStarted(false);
+
+    if (routeMode === 'safest') {
+      setSelectedRoute('route-1');
+    }
   };
 
   const handleSelectRoute = (route: RouteOption) => {
     setSelectedRoute(route.id);
+
+    Alert.alert(
+      'Route selected',
+      `${route.name} selected.\n\nSafety score: ${route.score}/100\nEstimated travel time: ${route.duration}\n\nThese are demonstration values, not live predictions.`,
+    );
   };
 
   const handleStartJourney = () => {
-    router.push({
-      pathname: '/map' as any,
-      params: {
-        destQuery: destination.trim() || 'Egmore, Chennai',
-      },
-    });
+    const route = DEMO_ROUTES.find(
+      (item) => item.id === selectedRoute,
+    );
+
+    if (!route) {
+      return;
+    }
+
+    setJourneyStarted(true);
+
+    Alert.alert(
+      'Journey preview',
+      `${source} → ${destination}\n\nSelected route: ${route.name}\nEstimated time: ${route.duration}\n\nLive navigation and safety monitoring are not connected yet.`,
+    );
   };
 
-  const handleSOS = async () => {
+  const handleSOS = () => {
     Alert.alert(
-      'Activate Emergency SOS?',
-      'This will record an emergency alert and dispatch immediate notifications to your registered emergency contacts.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'ACTIVATE SOS',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              let coords = { latitude: 13.0827, longitude: 80.2707 };
-              try {
-                const { requestCurrentLocation } = require('../services/location');
-                coords = await requestCurrentLocation();
-              } catch (locErr) {
-                console.warn('Using default coordinates for SOS:', locErr);
-              }
-
-              if (currentUser) {
-                const token = await currentUser.getIdToken();
-                const { triggerEmergencySOS } = require('../services/sos');
-                const result = await triggerEmergencySOS(
-                  {
-                    latitude: coords.latitude,
-                    longitude: coords.longitude,
-                    address: source || 'Current GPS Location',
-                    message: 'EMERGENCY: User activated SafeRoute SOS alert!',
-                  },
-                  token,
-                );
-
-                Alert.alert(
-                  '🚨 SOS Alert Dispatched',
-                  `Emergency recorded successfully.\n${result.contactsCount || 0} registered contact(s) notified.\nStatus: DISPATCHED`,
-                  [{ text: 'OK' }],
-                );
-              } else {
-                Alert.alert(
-                  'Emergency Alert (Guest)',
-                  `Emergency triggered at coordinates ${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}.\nPlease sign in to configure automated contact alerts, or dial 112 directly.`,
-                  [{ text: 'Call 112', onPress: () => require('react-native').Linking.openURL('tel:112') }, { text: 'OK' }],
-                );
-              }
-            } catch (err: any) {
-              Alert.alert(
-                'SOS Notice',
-                err.message || 'Emergency recorded. Contact 112 if in immediate danger.',
-              );
-            }
-          },
-        },
-      ],
+      'Emergency SOS',
+      'The SOS service has not been connected to the backend yet. No emergency alert or location has been sent.\n\nDo not rely on this demonstration button during an emergency.',
+      [{ text: 'OK' }],
     );
   };
 

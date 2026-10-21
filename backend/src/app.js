@@ -54,12 +54,10 @@ app.get("/health", (_req, res) => {
 // API routes
 app.use("/api/auth", authRoutes);
 app.use("/api/incidents", incidentRoutes);
-app.use("/api/reports", incidentRoutes);
 app.use("/api/journeys", journeyRoutes);
 app.use("/api/routes", routeRoutes);
 app.use("/api/sos", sosRoutes);
 app.use("/api/emergency-contacts", emergencyContactRoutes);
-app.use("/api/contacts", emergencyContactRoutes);
 
 // 404 for unmatched routes
 app.use((_req, res) => {

@@ -295,7 +295,7 @@ export default function ProfileScreen() {
               </Text>
               <Pressable
                 style={styles.signInButton}
-                onPress={() => router.push('/login' as never)}
+                onPress={() => router.push('/login')}
               >
                 <Text style={styles.signInButtonText}>Sign in / Register</Text>
               </Pressable>

@@ -20,8 +20,6 @@ async function startServer() {
   });
 
   registerSocketHandlers(io);
-  const { setSocketIO } = require("./src/services/dynamicRouteService");
-  setSocketIO(io);
 
   httpServer.listen(environment.port, "0.0.0.0", () => {
     console.log(`SafeRoute backend running on port ${environment.port}`);
