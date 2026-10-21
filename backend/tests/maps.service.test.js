@@ -44,6 +44,26 @@ test("geocodes an address into a normalized coordinate", async () => {
   });
 });
 
+test("includes the provider status when geocoding is denied", async () => {
+  environment.googleMapsApiKey = "test-server-key";
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      status: "REQUEST_DENIED",
+      error_message: "This API project is not authorized to use this API.",
+    }),
+  });
+
+  await assert.rejects(
+    geocodeAddress("Velachery, Chennai"),
+    {
+      statusCode: 502,
+      message:
+        "Google Maps geocoding failed (REQUEST_DENIED): This API project is not authorized to use this API.",
+    },
+  );
+});
+
 test("requests driving alternatives and normalizes route metadata", async () => {
   environment.googleMapsApiKey = "test-server-key";
   let requestOptions;

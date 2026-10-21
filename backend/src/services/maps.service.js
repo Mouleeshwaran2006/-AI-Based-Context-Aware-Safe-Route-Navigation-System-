@@ -39,7 +39,14 @@ async function geocodeAddress(address) {
   }
 
   if (data.status !== "OK" || !data.results?.[0]?.geometry?.location) {
-    throw new ApiError(502, "Google Maps could not resolve that destination.");
+    const providerDetail =
+      typeof data.error_message === "string"
+        ? `: ${data.error_message.slice(0, 300)}`
+        : "";
+    throw new ApiError(
+      502,
+      `Google Maps geocoding failed (${data.status || "unknown status"})${providerDetail}`,
+    );
   }
 
   const result = data.results[0];

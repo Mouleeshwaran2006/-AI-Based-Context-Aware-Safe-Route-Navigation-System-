@@ -34,6 +34,11 @@ Route results currently have no safety assessment; the API returns
 `safetyScore: null` and `riskLevel: "UNKNOWN"` until a validated model is
 integrated.
 
+When Google Geocoding rejects a request, the API response includes Google's
+status and provider error detail to help diagnose API enablement, billing, or
+server IP restriction issues. Never include the API key in logs or support
+requests.
+
 Run `npm test` for the mocked Maps provider tests and `npm run check` for a
 backend syntax check.
 

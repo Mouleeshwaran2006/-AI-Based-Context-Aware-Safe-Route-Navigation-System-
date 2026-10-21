@@ -2,6 +2,13 @@
 
 An AI-based mobile application designed to provide safety-oriented route navigation using contextual risk analysis, real-time crowd intelligence, dynamic rerouting, and emergency assistance.
 
+## Demo status
+
+This project is a demo/prototype suitable for presentations and functional
+walkthroughs. Google Maps can provide driving routes, but safety scoring is not
+integrated, and live safety monitoring and emergency alerts are not configured.
+Do not rely on it for real-world safety decisions.
+
 ## Project Structure
 
 - `mobile/` - React Native mobile application (Frontend)
