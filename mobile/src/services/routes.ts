@@ -13,7 +13,24 @@ type GeocodeResponse = {
 
 type RouteResponse = {
   success: boolean;
+  count: number;
   routes: Array<Omit<RouteOption, 'coordinates'> & { encodedPolyline: string }>;
+  recommendedRouteId?: string;
+};
+
+export type JourneyData = {
+  id: string;
+  source: Coordinate;
+  destination: Coordinate;
+  selectedRouteId: string;
+  encodedPolyline?: string;
+  routeCoordinates?: Coordinate[];
+  safetyScore?: number;
+  riskLevel?: string;
+  status: 'planned' | 'active' | 'completed' | 'cancelled';
+  rerouteRecommended?: boolean;
+  rerouteReason?: string;
+  startedAt?: string;
 };
 
 function decodePolyline(encoded: string): Coordinate[] {
@@ -78,11 +95,15 @@ export async function calculateRoutes(
   request: JourneyRequest,
   token: string,
 ): Promise<RouteOption[]> {
+  const currentHour = new Date().getHours();
+  const timeOfDay = currentHour >= 21 || currentHour < 5 ? 'night' : 'day';
+
   const response = await api.post<RouteResponse>(
     '/routes',
     {
       source: request.origin,
       destination: request.destination,
+      timeOfDay: request.timeOfDay || timeOfDay,
       travelMode: 'DRIVE',
     },
     { headers: { Authorization: `Bearer ${token}` } },
@@ -92,4 +113,75 @@ export async function calculateRoutes(
     ...route,
     coordinates: decodePolyline(route.encodedPolyline),
   }));
+}
+
+export async function startJourney(
+  params: {
+    source: Coordinate;
+    destination: Coordinate;
+    selectedRouteId: string;
+    encodedPolyline?: string;
+    routeCoordinates?: Coordinate[];
+    safetyScore?: number | null;
+    riskLevel?: string;
+  },
+  token: string,
+): Promise<JourneyData> {
+  const response = await api.post<{ success: boolean; journey: JourneyData }>(
+    '/journeys',
+    params,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  return response.data.journey;
+}
+
+export async function getActiveJourney(token: string): Promise<JourneyData | null> {
+  const response = await api.get<{ success: boolean; journey: JourneyData | null }>(
+    '/journeys/active',
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  return response.data.journey;
+}
+
+export async function updateJourneyLocation(
+  journeyId: string,
+  coordinate: Coordinate,
+  token: string,
+): Promise<JourneyData> {
+  const response = await api.patch<{ success: boolean; journey: JourneyData }>(
+    `/journeys/${journeyId}/location`,
+    coordinate,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  return response.data.journey;
+}
+
+export async function reassessJourney(
+  journeyId: string,
+  token: string,
+): Promise<{ journey: JourneyData; routes: RouteOption[]; recommendedRouteId?: string }> {
+  const response = await api.post<{
+    success: boolean;
+    journey: JourneyData;
+    routes: Array<Omit<RouteOption, 'coordinates'> & { encodedPolyline: string }>;
+    recommendedRouteId?: string;
+  }>(`/journeys/${journeyId}/reassess`, {}, { headers: { Authorization: `Bearer ${token}` } });
+
+  return {
+    journey: response.data.journey,
+    routes: (response.data.routes || []).map((r) => ({
+      ...r,
+      coordinates: decodePolyline(r.encodedPolyline),
+    })),
+    recommendedRouteId: response.data.recommendedRouteId,
+  };
+}
+
+export async function endJourney(journeyId: string, token: string): Promise<JourneyData> {
+  const response = await api.post<{ success: boolean; journey: JourneyData }>(
+    `/journeys/${journeyId}/end`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  return response.data.journey;
 }

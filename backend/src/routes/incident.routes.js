@@ -1,15 +1,18 @@
 const express = require("express");
+const {
+  createIncident,
+  getIncidents,
+  getNearbyIncidents,
+} = require("../controllers/incidentController");
+const { requireAuth } = require("../middleware/auth.middleware");
 
 const router = express.Router();
 
-// GET /api/incidents — temporary public listing endpoint
-// TODO: replace with database-backed retrieval and auth once models are seeded
-router.get("/", (req, res) => {
-  res.json({
-    success: true,
-    message: "Incident listing endpoint is available.",
-    incidents: [],
-  });
-});
+// Public read endpoints
+router.get("/", getIncidents);
+router.get("/nearby", getNearbyIncidents);
+
+// Authenticated write endpoint
+router.post("/", requireAuth, createIncident);
 
 module.exports = router;
