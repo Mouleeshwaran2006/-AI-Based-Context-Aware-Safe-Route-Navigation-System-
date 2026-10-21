@@ -13,8 +13,6 @@ yarn-error.log*
 .env
 .env.*
 !.env.example
-*firebase-adminsdk*.json
-serviceAccountKey.json
 
 # ================================
 # Python
@@ -86,8 +84,3 @@ ios/build/
 # ================================
 .DS_Store
 Thumbs.db
-
-# ================================
-# Temporary / Scratch directories
-# ================================
-mobile-temp/
