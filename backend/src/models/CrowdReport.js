@@ -66,6 +66,16 @@ const crowdReportSchema = new mongoose.Schema(
       trim: true,
       maxlength: 500,
     },
+    mediaUri: {
+      type: String,
+      trim: true,
+    },
+    photos: [
+      {
+        type: String,
+        trim: true,
+      },
+    ],
     location: {
       type: {
         type: String,

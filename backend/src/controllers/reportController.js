@@ -69,6 +69,8 @@ async function submitRoadFeedback(req, res, next) {
       crowdLevel = "moderate",
       tags = [],
       comment = "",
+      mediaUri = null,
+      photos = [],
       location,
     } = req.body || {};
 
@@ -95,6 +97,8 @@ async function submitRoadFeedback(req, res, next) {
       crowdLevel,
       tags: Array.isArray(tags) ? tags : [],
       comment: typeof comment === "string" ? comment.trim() : "",
+      mediaUri: typeof mediaUri === "string" ? mediaUri : null,
+      photos: Array.isArray(photos) ? photos : mediaUri ? [mediaUri] : [],
       location: {
         type: "Point",
         coordinates,

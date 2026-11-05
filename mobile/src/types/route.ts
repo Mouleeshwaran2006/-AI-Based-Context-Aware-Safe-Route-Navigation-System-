@@ -63,6 +63,8 @@ export type RoadSafetyFeedback = {
   crowdLevel: 'crowded' | 'moderate' | 'isolated';
   tags?: string[];
   comment?: string;
+  mediaUri?: string | null;
+  photos?: string[];
   location: Coordinate;
   reportedAt?: string;
 };

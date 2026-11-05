@@ -38,6 +38,16 @@ const incidentSchema = new mongoose.Schema(
     occurredAt: {
       type: Date,
     },
+    mediaUri: {
+      type: String,
+      trim: true,
+    },
+    photos: [
+      {
+        type: String,
+        trim: true,
+      },
+    ],
     verificationStatus: {
       type: String,
       enum: ["pending", "verified", "rejected"],

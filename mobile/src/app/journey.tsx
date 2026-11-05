@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import {
   Alert,
+  Image,
   Modal,
   Pressable,
   SafeAreaView,
@@ -10,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import BottomNavigation from '../components/common/BottomNavigation';
 import RouteMap from '../components/map/RouteMap';
@@ -123,6 +125,7 @@ export default function JourneyScreen() {
   const [feedbackLighting, setFeedbackLighting] = useState<'well_lit' | 'dim' | 'dark'>('well_lit');
   const [feedbackCondition, setFeedbackCondition] = useState<'good' | 'moderate' | 'poor'>('good');
   const [feedbackComment, setFeedbackComment] = useState('');
+  const [feedbackMedia, setFeedbackMedia] = useState<string | null>(null);
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [lastSavedNotice, setLastSavedNotice] = useState<string | null>(null);
 
@@ -218,6 +221,7 @@ export default function JourneyScreen() {
     setFeedbackLighting('well_lit');
     setFeedbackCondition('good');
     setFeedbackComment('');
+    setFeedbackMedia(null);
     setFeedbackModalVisible(true);
 
     // Notify backend socket
@@ -229,6 +233,58 @@ export default function JourneyScreen() {
         maneuver: maneuverTaken,
         location: newStep.startLocation,
       });
+    }
+  };
+
+  /**
+   * Request media permissions and pick a photo or video of the road condition or incident.
+   */
+  const handlePickImage = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Photo Access Needed',
+          'Please allow access to your photos so you can attach road condition or incident images.',
+        );
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images', 'videos'],
+        allowsEditing: true,
+        quality: 0.7,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        setFeedbackMedia(result.assets[0].uri);
+      }
+    } catch (err) {
+      console.warn('Image picker error:', err);
+    }
+  };
+
+  /**
+   * Capture live incident photo using device camera.
+   */
+  const handleCaptureImage = async () => {
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Camera Access Needed',
+          'Please allow camera access to take a photo of the road incident.',
+        );
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images', 'videos'],
+        allowsEditing: true,
+        quality: 0.7,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        setFeedbackMedia(result.assets[0].uri);
+      }
+    } catch (err) {
+      console.warn('Camera capture error:', err);
     }
   };
 
@@ -249,6 +305,8 @@ export default function JourneyScreen() {
       crowdLevel: feedbackCondition === 'poor' ? 'isolated' : 'moderate',
       tags: [feedbackLighting, feedbackCondition],
       comment: feedbackComment,
+      mediaUri: feedbackMedia || undefined,
+      photos: feedbackMedia ? [feedbackMedia] : [],
       location: currentPosition,
     };
 
@@ -584,6 +642,43 @@ export default function JourneyScreen() {
               maxLength={200}
             />
 
+            {/* Incident Photo / Media Picker */}
+            <Text style={styles.inputLabel}>Incident / Road Evidence</Text>
+            <View style={styles.photoPickerRow}>
+              <Pressable
+                style={styles.mediaButton}
+                onPress={handleCaptureImage}
+              >
+                <Text style={styles.mediaButtonText}>📷 Take Photo</Text>
+              </Pressable>
+              <Pressable
+                style={styles.mediaButton}
+                onPress={handlePickImage}
+              >
+                <Text style={styles.mediaButtonText}>🖼️ Choose Photo/Video</Text>
+              </Pressable>
+            </View>
+
+            {feedbackMedia ? (
+              <View style={styles.mediaPreviewContainer}>
+                <Image
+                  source={{ uri: feedbackMedia }}
+                  style={styles.mediaPreviewThumbnail}
+                />
+                <View style={styles.mediaPreviewInfo}>
+                  <Text style={styles.mediaPreviewText} numberOfLines={1}>
+                    Attached: {feedbackMedia.split('/').pop() || 'evidence.jpg'}
+                  </Text>
+                  <Pressable
+                    onPress={() => setFeedbackMedia(null)}
+                    style={styles.removeMediaButton}
+                  >
+                    <Text style={styles.removeMediaText}>✕ Remove</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
             {/* Action Buttons */}
             <View style={styles.modalActions}>
               <Pressable
@@ -909,6 +1004,58 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#183D34',
     marginTop: 4,
+  },
+  photoPickerRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  mediaButton: {
+    flex: 1,
+    backgroundColor: '#EBF4F1',
+    borderWidth: 1,
+    borderColor: '#B8D5CC',
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  mediaButtonText: {
+    color: '#087F6B',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  mediaPreviewContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F1F7F5',
+    padding: 8,
+    borderRadius: 8,
+    marginTop: 6,
+    borderWidth: 1,
+    borderColor: '#D4E2DD',
+  },
+  mediaPreviewThumbnail: {
+    width: 44,
+    height: 44,
+    borderRadius: 6,
+    backgroundColor: '#DDE8E4',
+  },
+  mediaPreviewInfo: {
+    flex: 1,
+  },
+  mediaPreviewText: {
+    fontSize: 11,
+    color: '#183D34',
+    fontWeight: '600',
+  },
+  removeMediaButton: {
+    marginTop: 2,
+  },
+  removeMediaText: {
+    fontSize: 11,
+    color: '#DC2626',
+    fontWeight: '700',
   },
   modalActions: {
     flexDirection: 'row',
