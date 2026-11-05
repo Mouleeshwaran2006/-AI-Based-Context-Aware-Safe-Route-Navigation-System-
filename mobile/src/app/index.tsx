@@ -121,18 +121,21 @@ export default function HomeScreen() {
   const handleStartJourney = () => {
     const route = DEMO_ROUTES.find(
       (item) => item.id === selectedRoute,
-    );
+    ) || DEMO_ROUTES[0];
 
-    if (!route) {
-      return;
-    }
-
-    setJourneyStarted(true);
-
-    Alert.alert(
-      'Journey preview',
-      `${source} → ${destination}\n\nSelected route: ${route.name}\nEstimated time: ${route.duration}\n\nLive navigation and safety monitoring are not connected yet.`,
-    );
+    router.push({
+      pathname: '/journey',
+      params: {
+        routeName: route.name,
+        source: source || 'Starting Point',
+        destination: destination || 'Destination',
+        duration: route.duration,
+        distance: route.distance,
+        safetyScore: route.score.toString(),
+        riskLevel: route.score >= 80 ? 'LOWER' : 'MODERATE',
+        routeId: route.id,
+      },
+    });
   };
 
   const handleSOS = () => {

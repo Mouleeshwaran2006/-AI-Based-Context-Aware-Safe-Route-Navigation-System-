@@ -3,6 +3,7 @@ const {
   geocodeAddress,
   getRouteAlternatives,
 } = require("../services/maps.service");
+const { recommendSafestRoute } = require("../services/ai.service");
 
 const validCoordinate = (point) =>
   point &&
@@ -34,16 +35,23 @@ async function searchDestination(req, res, next) {
 
 async function getRoutes(req, res, next) {
   try {
-    const { source, destination } = req.body || {};
+    const { source, destination, hour } = req.body || {};
 
     if (!validCoordinate(source) || !validCoordinate(destination)) {
       throw new ApiError(400, "Valid source and destination coordinates are required.");
     }
 
-    const routes = await getRouteAlternatives(source, destination);
+    const baseRoutes = await getRouteAlternatives(source, destination);
+
+    // Run Tamil Nadu AI route recommendation engine
+    const aiRecommendation = recommendSafestRoute(baseRoutes, hour);
+
     res.status(200).json({
       success: true,
-      routes,
+      routes: aiRecommendation?.routes || baseRoutes,
+      recommendedRouteId: aiRecommendation?.recommendedRouteId || baseRoutes[0]?.id,
+      aiExplanation: aiRecommendation?.aiExplanation || "Assessed via Tamil Nadu road safety network.",
+      stateJurisdiction: "Tamil Nadu State Highway & Urban Police Zones",
     });
   } catch (error) {
     next(error);

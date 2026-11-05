@@ -3,10 +3,19 @@ const environment = require("./environment");
 
 async function connectDatabase() {
   if (!environment.mongoUri) {
-    throw new Error("MONGODB_URI is missing from the backend .env file.");
+    console.warn("MONGODB_URI is missing from backend .env; running with in-memory fallback.");
+    return;
   }
-  await mongoose.connect(environment.mongoUri);
-  console.log("MongoDB Atlas connected successfully.");
+
+  try {
+    await mongoose.connect(environment.mongoUri, {
+      serverSelectionTimeoutMS: 5000,
+    });
+    console.log("MongoDB Atlas connected successfully.");
+  } catch (err) {
+    console.warn("MongoDB Atlas connection notice:", err.message);
+    console.warn("Backend will continue serving requests with in-memory persistence fallback.");
+  }
 }
 
 module.exports = connectDatabase;

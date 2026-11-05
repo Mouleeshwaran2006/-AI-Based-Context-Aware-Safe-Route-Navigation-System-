@@ -7,6 +7,7 @@ export type RouteMapProps = {
   routes: RouteOption[];
   selectedRouteId: string | null;
   onRouteSelect: (routeId: string) => void;
+  currentPosition?: Coordinate | null;
 };
 
 declare const RouteMap: React.ComponentType<RouteMapProps>;

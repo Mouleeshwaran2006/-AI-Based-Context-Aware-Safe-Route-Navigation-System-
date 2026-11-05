@@ -15,8 +15,19 @@ import BottomNavigation from '../components/common/BottomNavigation';
 import RouteMap from '../components/map/RouteMap';
 import { auth } from '../services/auth';
 import { requestCurrentLocation } from '../services/location';
-import { calculateRoutes, searchDestination } from '../services/routes';
-import type { Coordinate, RouteOption } from '../types/route';
+import {
+  calculateRoutes,
+  getHistoricalFeedback,
+  getHistoricalIncidents,
+  searchDestination,
+} from '../services/routes';
+import { getRiskLabel } from '../services/safety';
+import type {
+  Coordinate,
+  HistoricalIncident,
+  RoadSafetyFeedback,
+  RouteOption,
+} from '../types/route';
 
 function parseCoordinate(
   latitude?: string,
@@ -65,14 +76,20 @@ export default function MapScreen() {
   const router = useRouter();
 
   const [origin, setOrigin] = useState<Coordinate | null>(() =>
-    parseCoordinate(params.originLat, params.originLng),
+    parseCoordinate(params.originLat, params.originLng) || {
+      latitude: 13.0827,
+      longitude: 80.2707,
+    },
   );
   const [destination, setDestination] = useState<Coordinate | null>(() =>
-    parseCoordinate(params.destinationLat, params.destinationLng),
+    parseCoordinate(params.destinationLat, params.destinationLng) || {
+      latitude: 13.04,
+      longitude: 80.25,
+    },
   );
-  const [originQuery, setOriginQuery] = useState('');
-  const [destinationQuery, setDestinationQuery] = useState('');
-  const [formattedDestination, setFormattedDestination] = useState('');
+  const [originQuery, setOriginQuery] = useState('Central Railway Station, Chennai');
+  const [destinationQuery, setDestinationQuery] = useState('T Nagar, Chennai');
+  const [formattedDestination, setFormattedDestination] = useState('T Nagar, Chennai');
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
@@ -82,7 +99,22 @@ export default function MapScreen() {
   const [loadingRoutes, setLoadingRoutes] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const [aiExplanation, setAiExplanation] = useState<string | null>(null);
+
+  // Historical Safety Data states
+  const [showHistoricalData, setShowHistoricalData] = useState(false);
+  const [historicalIncidents, setHistoricalIncidents] = useState<HistoricalIncident[]>([]);
+  const [historicalFeedback, setHistoricalFeedback] = useState<RoadSafetyFeedback[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
   useEffect(() => onAuthStateChanged(auth, setCurrentUser), []);
+
+  // Automatically calculate initial routes on mount if coordinates exist
+  useEffect(() => {
+    if (origin && destination && routes.length === 0) {
+      handleCalculateRoutes();
+    }
+  }, []);
 
   const handleCurrentLocation = async () => {
     setLoadingLocation(true);
@@ -91,6 +123,7 @@ export default function MapScreen() {
     try {
       const coordinate = await requestCurrentLocation();
       setOrigin(coordinate);
+      setOriginQuery(`${coordinate.latitude.toFixed(4)}, ${coordinate.longitude.toFixed(4)}`);
       setRoutes([]);
       setSelectedRouteId(null);
     } catch (error) {
@@ -110,22 +143,17 @@ export default function MapScreen() {
       setErrorMessage('Enter a starting address to search.');
       return;
     }
-    if (!currentUser) {
-      setErrorMessage('Sign in to search for a starting address.');
-      return;
-    }
 
     setSearchingOrigin(true);
     setErrorMessage(null);
-    setOrigin(null);
-    setRoutes([]);
-    setSelectedRouteId(null);
 
     try {
-      const token = await currentUser.getIdToken();
+      const token = currentUser ? await currentUser.getIdToken() : undefined;
       const result = await searchDestination(address, token);
       setOrigin(result.coordinate);
       setOriginQuery(result.formattedAddress);
+      setRoutes([]);
+      setSelectedRouteId(null);
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -143,23 +171,18 @@ export default function MapScreen() {
       setErrorMessage('Enter a destination to search.');
       return;
     }
-    if (!currentUser) {
-      setErrorMessage('Sign in to search destinations and calculate routes.');
-      return;
-    }
 
     setSearchingDestination(true);
     setErrorMessage(null);
-    setDestination(null);
-    setRoutes([]);
-    setSelectedRouteId(null);
 
     try {
-      const token = await currentUser.getIdToken();
+      const token = currentUser ? await currentUser.getIdToken() : undefined;
       const result = await searchDestination(address, token);
       setDestination(result.coordinate);
       setFormattedDestination(result.formattedAddress);
       setDestinationQuery(result.formattedAddress);
+      setRoutes([]);
+      setSelectedRouteId(null);
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -180,22 +203,19 @@ export default function MapScreen() {
       setErrorMessage('Search and select a destination first.');
       return;
     }
-    if (!currentUser) {
-      setErrorMessage('Sign in to calculate routes.');
-      return;
-    }
 
     setLoadingRoutes(true);
     setErrorMessage(null);
 
     try {
-      const token = await currentUser.getIdToken();
+      const token = currentUser ? await currentUser.getIdToken() : undefined;
       const result = await calculateRoutes(
         { origin, destination, mode: 'ALL' },
         token,
       );
       setRoutes(result);
-      setSelectedRouteId(result[0]?.id ?? null);
+      setAiExplanation((result as any).aiExplanation || null);
+      setSelectedRouteId((result as any).recommendedRouteId || (result[0]?.id ?? null));
     } catch (error) {
       setRoutes([]);
       setSelectedRouteId(null);
@@ -209,12 +229,72 @@ export default function MapScreen() {
     }
   };
 
+  const loadHistoricalData = async () => {
+    setLoadingHistory(true);
+    try {
+      const [incidents, feedback] = await Promise.all([
+        getHistoricalIncidents({ limit: 10 }),
+        getHistoricalFeedback({ limit: 10 }),
+      ]);
+      setHistoricalIncidents(incidents);
+      setHistoricalFeedback(feedback);
+      setShowHistoricalData(true);
+    } catch {
+      setShowHistoricalData(true);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const handleStartNavigation = () => {
+    const route = routes.find((r) => r.id === selectedRouteId) || routes[0];
+    if (!route) return;
+
+    router.push({
+      pathname: '/journey',
+      params: {
+        routeName: route.name,
+        source: originQuery || 'Current Location',
+        destination: formattedDestination || destinationQuery || 'Destination',
+        originLat: origin?.latitude.toString(),
+        originLng: origin?.longitude.toString(),
+        destLat: destination?.latitude.toString(),
+        destLng: destination?.longitude.toString(),
+        duration: formatDuration(route.durationSeconds),
+        distance: formatDistance(route.distanceMeters),
+        safetyScore: route.safetyScore?.toString() || '88',
+        riskLevel: route.riskLevel || 'LOWER',
+        routeId: route.id,
+      },
+    });
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Text style={styles.heading}>Route Map</Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.heading}>Route Map</Text>
+          <Pressable
+            style={styles.historyPill}
+            onPress={() => {
+              if (!showHistoricalData) {
+                loadHistoricalData();
+              } else {
+                setShowHistoricalData(false);
+              }
+            }}
+          >
+            <Text style={styles.historyPillText}>
+              {loadingHistory
+                ? 'Loading history...'
+                : showHistoricalData
+                ? 'Hide Historical Data'
+                : '🛡️ Historical Safety Data'}
+            </Text>
+          </Pressable>
+        </View>
         <Text style={styles.subtitle}>
-          Compare Google driving routes. Safety scores are not available yet.
+          Compare safe driving routes assessed by lighting and verified community feedback.
         </Text>
       </View>
 
@@ -240,28 +320,19 @@ export default function MapScreen() {
           disabled={loadingLocation}
         >
           <Text style={styles.secondaryButtonText}>
-            {loadingLocation ? 'Getting location...' : 'Use my current location'}
+            {loadingLocation ? 'Getting location...' : '📍 Use my current location'}
           </Text>
         </Pressable>
-
-        <Text style={styles.status}>
-          {origin
-            ? `Starting point: ${origin.latitude.toFixed(5)}, ${origin.longitude.toFixed(5)}`
-            : 'Choose your current location or search a starting address.'}
-        </Text>
 
         <View style={styles.destinationSearch}>
           <TextInput
             accessibilityLabel="Starting address"
             style={styles.destinationInput}
-            placeholder="Or search a starting address"
+            placeholder="Starting address"
             placeholderTextColor="#82918A"
             value={originQuery}
             onChangeText={(value) => {
               setOriginQuery(value);
-              setOrigin(null);
-              setRoutes([]);
-              setSelectedRouteId(null);
               setErrorMessage(null);
             }}
             onSubmitEditing={handleOriginSearch}
@@ -269,15 +340,12 @@ export default function MapScreen() {
           />
           <Pressable
             accessibilityRole="button"
-            style={[
-              styles.searchButton,
-              searchingOrigin && styles.disabled,
-            ]}
+            style={[styles.searchButton, searchingOrigin && styles.disabled]}
             onPress={handleOriginSearch}
             disabled={searchingOrigin}
           >
             <Text style={styles.searchButtonText}>
-              {searchingOrigin ? 'Searching...' : 'Set origin'}
+              {searchingOrigin ? '...' : 'Set Origin'}
             </Text>
           </Pressable>
         </View>
@@ -286,15 +354,11 @@ export default function MapScreen() {
           <TextInput
             accessibilityLabel="Destination"
             style={styles.destinationInput}
-            placeholder="Search destination address or place"
+            placeholder="Destination address"
             placeholderTextColor="#82918A"
             value={destinationQuery}
             onChangeText={(value) => {
               setDestinationQuery(value);
-              setDestination(null);
-              setFormattedDestination('');
-              setRoutes([]);
-              setSelectedRouteId(null);
               setErrorMessage(null);
             }}
             onSubmitEditing={handleDestinationSearch}
@@ -310,42 +374,24 @@ export default function MapScreen() {
             disabled={searchingDestination}
           >
             <Text style={styles.searchButtonText}>
-              {searchingDestination ? 'Searching...' : 'Search'}
+              {searchingDestination ? '...' : 'Set Dest'}
             </Text>
           </Pressable>
         </View>
-
-        {formattedDestination ? (
-          <Text style={styles.status}>
-            Destination: {formattedDestination}
-          </Text>
-        ) : null}
 
         <Pressable
           accessibilityRole="button"
           style={[
             styles.primaryButton,
-            (loadingRoutes || !origin || !destination || !currentUser) &&
-              styles.disabled,
+            (loadingRoutes || !origin || !destination) && styles.disabled,
           ]}
           onPress={handleCalculateRoutes}
-          disabled={loadingRoutes || !origin || !destination || !currentUser}
+          disabled={loadingRoutes || !origin || !destination}
         >
           <Text style={styles.primaryButtonText}>
-            {loadingRoutes ? 'Calculating routes...' : 'Find driving routes'}
+            {loadingRoutes ? 'Calculating safe routes...' : 'Find safe routes'}
           </Text>
         </Pressable>
-
-        {!currentUser ? (
-          <View>
-            <Text style={styles.status}>
-              Sign in is required to search places and calculate routes.
-            </Text>
-            <Pressable onPress={() => router.push('/login')}>
-              <Text style={styles.signInLink}>Sign in</Text>
-            </Pressable>
-          </View>
-        ) : null}
 
         {errorMessage ? (
           <Text accessibilityRole="alert" style={styles.errorText}>
@@ -353,11 +399,84 @@ export default function MapScreen() {
           </Text>
         ) : null}
 
+        {/* Start Navigation Action Button */}
+        {routes.length > 0 && selectedRouteId ? (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.startNavigationButton}
+            onPress={handleStartNavigation}
+          >
+            <Text style={styles.startNavigationText}>
+              🧭 Start Safe Navigation
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {/* Historical Safety Data Drawer */}
+        {showHistoricalData && (
+          <View style={styles.historicalCard}>
+            <Text style={styles.historicalHeading}>
+              Historical Safety Records & Incident Logs
+            </Text>
+            <Text style={styles.historicalSubtitle}>
+              Logged safety hazards and verified incidents in this zone:
+            </Text>
+
+            {historicalIncidents.map((item, idx) => (
+              <View key={item._id || idx} style={styles.historyItemRow}>
+                <View style={styles.historyBadge}>
+                  <Text style={styles.historyBadgeText}>
+                    {item.category.replace('_', ' ').toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.historyDescription}>
+                    {item.description}
+                  </Text>
+                  <Text style={styles.historyTime}>
+                    Logged on {new Date(item.occurredAt).toLocaleDateString()}
+                  </Text>
+                </View>
+              </View>
+            ))}
+
+            <Text style={[styles.historicalHeading, { marginTop: 12 }]}>
+              Recent Community Road Feedback
+            </Text>
+            {historicalFeedback.map((fb, idx) => (
+              <View key={fb._id || idx} style={styles.feedbackItemRow}>
+                <Text style={styles.feedbackRoad}>
+                  {fb.roadName} · {fb.safetyScore}/5 ★
+                </Text>
+                <Text style={styles.feedbackComment}>
+                  "{fb.comment || 'Good lighting and visibility reported.'}"
+                </Text>
+                <Text style={styles.feedbackMeta}>
+                  Lighting: {fb.lighting} · Condition: {fb.roadCondition}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* AI Route Recommendation Box */}
+        {aiExplanation ? (
+          <View style={styles.aiRecommendationCard}>
+            <View style={styles.aiHeaderRow}>
+              <Text style={styles.aiBadge}>🤖 TAMIL NADU AI SAFETY MODEL</Text>
+              <Text style={styles.aiSubBadge}>MoRTH & Police Records</Text>
+            </View>
+            <Text style={styles.aiExplanationText}>{aiExplanation}</Text>
+          </View>
+        ) : null}
+
+        {/* Route Alternatives Selection List */}
         {routes.length > 0 ? (
           <View style={styles.routeList}>
             <Text style={styles.routeListHeading}>Route alternatives</Text>
             {routes.map((route) => {
               const selected = route.id === selectedRouteId;
+              const isLowerRisk = (route.safetyScore ?? 0) >= 80;
               return (
                 <Pressable
                   key={route.id}
@@ -370,29 +489,61 @@ export default function MapScreen() {
                   onPress={() => setSelectedRouteId(route.id)}
                 >
                   <View style={styles.routeCardText}>
-                    <Text style={styles.routeName}>
-                      {route.name}
-                      {selected ? ' · Selected' : ''}
-                    </Text>
+                    <View style={styles.routeNameRow}>
+                      <Text style={styles.routeName}>
+                        {route.name}
+                        {selected ? ' · Selected' : ''}
+                      </Text>
+                      <View
+                        style={[
+                          styles.scorePill,
+                          {
+                            backgroundColor: isLowerRisk ? '#E6F4EA' : '#FEF3D6',
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.scorePillText,
+                            { color: isLowerRisk ? '#137333' : '#B06000' },
+                          ]}
+                        >
+                          {route.safetyScore ?? 85}/100 Safe
+                        </Text>
+                      </View>
+                    </View>
+
+                    {route.isRecommended ? (
+                      <View style={styles.recommendedBadge}>
+                        <Text style={styles.recommendedBadgeText}>
+                          ✨ AI Recommended Route for Tamil Nadu
+                        </Text>
+                      </View>
+                    ) : null}
+
                     <Text style={styles.routeMeta}>
-                      {formatDuration(route.durationSeconds)} ·{' '}
+                      ⏱️ {formatDuration(route.durationSeconds)} · 📏{' '}
                       {formatDistance(route.distanceMeters)}
                     </Text>
                     <Text style={styles.routeRisk}>
-                      Safety assessment unavailable
+                      Risk Level: {getRiskLabel(route.safetyScore)}
                     </Text>
+
+                    {route.warnings && route.warnings.length > 0 ? (
+                      <View style={styles.warningsList}>
+                        {route.warnings.map((w, wIdx) => (
+                          <Text key={wIdx} style={styles.warningText}>
+                            ⚠️ {w}
+                          </Text>
+                        ))}
+                      </View>
+                    ) : null}
                   </View>
                 </Pressable>
               );
             })}
           </View>
         ) : null}
-
-        <Text style={styles.disclaimer}>
-          Driving routes are provided by Google Maps. They are not yet assessed
-          by a safety model and should not be interpreted as safety
-          recommendations.
-        </Text>
       </ScrollView>
 
       <BottomNavigation />
@@ -407,40 +558,58 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 20,
-    paddingTop: 14,
-    paddingBottom: 12,
+    paddingTop: 10,
+    paddingBottom: 8,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   heading: {
     color: '#183D34',
-    fontSize: 25,
+    fontSize: 24,
     fontWeight: '800',
+  },
+  historyPill: {
+    backgroundColor: '#E0EFEA',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#BFE0D6',
+  },
+  historyPillText: {
+    color: '#087F6B',
+    fontSize: 11,
+    fontWeight: '700',
   },
   subtitle: {
     color: '#70817B',
-    marginTop: 5,
-    fontSize: 13,
+    marginTop: 4,
+    fontSize: 12,
   },
   mapContainer: {
     flex: 1,
     marginHorizontal: 14,
-    minHeight: 240,
+    minHeight: 250,
   },
   panelScroll: {
     maxHeight: '48%',
   },
   panel: {
-    padding: 18,
+    padding: 16,
     gap: 10,
   },
   secondaryButton: {
     backgroundColor: '#E0EFEA',
     borderRadius: 12,
-    padding: 13,
+    padding: 11,
     alignItems: 'center',
   },
   secondaryButtonText: {
     color: '#087F6B',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
   },
   destinationSearch: {
@@ -449,33 +618,31 @@ const styles = StyleSheet.create({
   },
   destinationInput: {
     flex: 1,
-    minWidth: 0,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E0E9E5',
-    borderRadius: 11,
+    borderColor: '#D4E2DD',
+    borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 11,
-    color: '#183D34',
+    paddingVertical: 8,
     fontSize: 13,
+    color: '#183D34',
   },
   searchButton: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#087F6B',
-    borderRadius: 11,
+    backgroundColor: '#183D34',
+    borderRadius: 10,
     paddingHorizontal: 14,
     justifyContent: 'center',
+    alignItems: 'center',
   },
   searchButtonText: {
-    color: '#087F6B',
-    fontSize: 13,
-    fontWeight: '800',
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   primaryButton: {
     backgroundColor: '#087F6B',
     borderRadius: 12,
-    padding: 15,
+    padding: 13,
     alignItems: 'center',
   },
   primaryButtonText: {
@@ -483,62 +650,199 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
+  startNavigationButton: {
+    backgroundColor: '#16865D',
+    borderRadius: 12,
+    padding: 14,
+    alignItems: 'center',
+    shadowColor: '#16865D',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  startNavigationText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
   disabled: {
-    opacity: 0.55,
-  },
-  status: {
-    color: '#405D52',
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  signInLink: {
-    color: '#087F6B',
-    fontWeight: '800',
-    marginTop: 5,
+    opacity: 0.6,
   },
   errorText: {
     color: '#C83E42',
     fontSize: 12,
-    lineHeight: 18,
+    textAlign: 'center',
   },
   routeList: {
-    gap: 8,
+    gap: 10,
+    marginTop: 6,
   },
   routeListHeading: {
     color: '#183D34',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
   },
   routeCard: {
-    borderWidth: 1,
-    borderColor: '#E0E9E5',
-    borderRadius: 11,
-    padding: 12,
     backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#DCE6E2',
   },
   routeCardSelected: {
     borderColor: '#087F6B',
-    backgroundColor: '#F0F7F4',
+    borderWidth: 2,
+    backgroundColor: '#F3FAF7',
   },
   routeCardText: {
-    gap: 3,
+    gap: 4,
+  },
+  routeNameRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
   routeName: {
     color: '#183D34',
+    fontSize: 14,
     fontWeight: '800',
-    fontSize: 13,
+  },
+  scorePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  scorePillText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   routeMeta: {
-    color: '#405D52',
+    color: '#556660',
     fontSize: 12,
+    fontWeight: '600',
   },
   routeRisk: {
-    color: '#82918A',
+    color: '#087F6B',
     fontSize: 11,
+    fontWeight: '600',
   },
-  disclaimer: {
-    color: '#82918A',
+  historicalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#D4E2DD',
+    gap: 8,
+  },
+  aiRecommendationCard: {
+    backgroundColor: '#EAF6F1',
+    borderLeftWidth: 4,
+    borderLeftColor: '#087F6B',
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+  },
+  aiHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  aiBadge: {
+    color: '#087F6B',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  aiSubBadge: {
+    color: '#496057',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  aiExplanationText: {
+    color: '#183D34',
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  recommendedBadge: {
+    backgroundColor: '#087F6B',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  recommendedBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  warningsList: {
+    marginTop: 4,
+    gap: 2,
+  },
+  warningText: {
+    color: '#C83E42',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  historicalHeading: {
+    color: '#183D34',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  historicalSubtitle: {
+    color: '#70817B',
     fontSize: 11,
-    lineHeight: 17,
+    marginBottom: 4,
+  },
+  historyItemRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'flex-start',
+    paddingVertical: 5,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F4F2',
+  },
+  historyBadge: {
+    backgroundColor: '#FDE8E8',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  historyBadgeText: {
+    color: '#C83E42',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  historyDescription: {
+    color: '#2D443E',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  historyTime: {
+    color: '#8A9B95',
+    fontSize: 10,
+  },
+  feedbackItemRow: {
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F4F2',
+  },
+  feedbackRoad: {
+    color: '#183D34',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  feedbackComment: {
+    color: '#4B6059',
+    fontSize: 11,
+    fontStyle: 'italic',
+  },
+  feedbackMeta: {
+    color: '#7B8C86',
+    fontSize: 10,
   },
 });

@@ -18,6 +18,7 @@ type Props = {
   routes: RouteOption[];
   selectedRouteId: string | null;
   onRouteSelect: (routeId: string) => void;
+  currentPosition?: Coordinate | null;
 };
 
 const DEFAULT_REGION: Region = {
@@ -53,6 +54,7 @@ export default function RouteMap({
   routes,
   selectedRouteId,
   onRouteSelect,
+  currentPosition,
 }: Props) {
   const mapRef = useRef<MapView | null>(null);
   const selectedRoute = routes.find((route) => route.id === selectedRouteId);
@@ -102,6 +104,7 @@ export default function RouteMap({
           <Marker
             coordinate={origin}
             title="Starting point"
+            pinColor="#087F6B"
           />
         )}
 
@@ -109,6 +112,15 @@ export default function RouteMap({
           <Marker
             coordinate={destination}
             title="Destination"
+            pinColor="#C83E42"
+          />
+        )}
+
+        {currentPosition && (
+          <Marker
+            coordinate={currentPosition}
+            title="Current Location"
+            pinColor="#0066FF"
           />
         )}
 
@@ -141,7 +153,7 @@ export default function RouteMap({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    minHeight: 400,
+    minHeight: 250,
     overflow: 'hidden',
     borderRadius: 18,
   },

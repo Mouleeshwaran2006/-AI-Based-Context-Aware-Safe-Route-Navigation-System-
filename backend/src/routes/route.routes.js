@@ -3,12 +3,11 @@ const {
   getRoutes,
   searchDestination,
 } = require("../controllers/route.controller");
-const { requireAuth } = require("../middleware/auth.middleware");
+const { optionalAuth } = require("../middleware/auth.middleware");
 
 const router = express.Router();
 
-// All route-provider requests require authentication.
-router.get("/geocode", requireAuth, searchDestination);
-router.post("/", requireAuth, getRoutes);
+router.get("/geocode", optionalAuth, searchDestination);
+router.post("/", optionalAuth, getRoutes);
 
 module.exports = router;

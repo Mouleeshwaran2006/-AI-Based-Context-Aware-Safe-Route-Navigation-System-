@@ -7,6 +7,7 @@ const authRoutes = require("./routes/auth.routes");
 const incidentRoutes = require("./routes/incident.routes");
 const journeyRoutes = require("./routes/journey.routes");
 const routeRoutes = require("./routes/route.routes");
+const reportRoutes = require("./routes/reportRoutes");
 const sosRoutes = require("./routes/sos.routes");
 const emergencyContactRoutes = require("./routes/emergencyContact.routes");
 const errorMiddleware = require("./middleware/error.middleware");
@@ -14,12 +15,13 @@ const errorMiddleware = require("./middleware/error.middleware");
 const app = express();
 
 // Security headers
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: false }));
 
-// CORS — only allow the configured frontend origin
+// CORS — support mobile app, web, and development origins
 app.use(
   cors({
-    origin: process.env.FRONTEND_ORIGIN || "http://localhost:8081",
+    origin: (origin, callback) => callback(null, true),
+    credentials: true,
   })
 );
 
@@ -56,6 +58,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/incidents", incidentRoutes);
 app.use("/api/journeys", journeyRoutes);
 app.use("/api/routes", routeRoutes);
+app.use("/api/reports", reportRoutes);
 app.use("/api/sos", sosRoutes);
 app.use("/api/emergency-contacts", emergencyContactRoutes);
 
