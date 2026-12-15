@@ -2,36 +2,32 @@ const mongoose = require("mongoose");
 
 const userSchema = new mongoose.Schema(
   {
-    firebaseUid: {
-      type: String,
-      required: true,
-      unique: true,
-      index: true,
-    },
-    displayName: {
-      type: String,
-      trim: true,
-      maxlength: 100,
-    },
-    email: {
-      type: String,
-      trim: true,
-      lowercase: true,
-    },
-    phoneNumber: {
-      type: String,
-      trim: true,
-    },
-    role: {
-      type: String,
-      enum: ["user", "responder", "admin"],
-      default: "user",
-    },
+    firebaseUid: { type: String, required: true, unique: true, index: true },
+    displayName: { type: String, trim: true, maxlength: 100 },
+    email: { type: String, trim: true, lowercase: true },
+    phoneNumber: { type: String, trim: true },
+    // Last 10 digits of the phone number, used to match emergency contacts who also use the app
+    phoneKey: { type: String, index: true, sparse: true },
+    role: { type: String, enum: ["user", "responder", "admin"], default: "user" },
+    // Push notification token (Firebase Cloud Messaging) registered by the mobile app
+    fcmToken: { type: String, select: false },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
-// Virtual aliases for name and phone
+function toPhoneKey(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  return digits.length >= 7 ? digits.slice(-10) : undefined;
+}
+
+userSchema.pre("save", function () {
+  if (this.isModified("phoneNumber")) this.phoneKey = toPhoneKey(this.phoneNumber);
+});
+userSchema.pre("findOneAndUpdate", function () {
+  const set = this.getUpdate()?.$set;
+  if (set && "phoneNumber" in set) set.phoneKey = toPhoneKey(set.phoneNumber);
+});
+
 userSchema.virtual("name").get(function () {
   return this.displayName;
 });
@@ -44,8 +40,11 @@ userSchema.set("toJSON", {
   transform: (_doc, ret) => {
     ret.id = ret._id;
     delete ret.__v;
+    delete ret.fcmToken;
     return ret;
   },
 });
 
-module.exports = mongoose.model("User", userSchema);
+const User = mongoose.model("User", userSchema);
+User.toPhoneKey = toPhoneKey;
+module.exports = User;

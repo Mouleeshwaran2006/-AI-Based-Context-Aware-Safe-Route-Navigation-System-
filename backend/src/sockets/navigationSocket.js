@@ -1,143 +1,70 @@
-const mongoose = require("mongoose");
-const CrowdReport = require("../models/CrowdReport");
 const Journey = require("../models/Journey");
+const monitor = require("../services/journeyMonitor");
+const { locationUpdate } = require("../validation/schemas");
 
-/**
- * Registers real-time navigation and safety feedback event handlers.
- */
+const MIN_UPDATE_INTERVAL_MS = 800;
+const OBJECT_ID = /^[a-f\d]{24}$/i;
+
 function registerNavigationSocket(io, socket) {
-  socket.emit("connection:ready", {
-    connected: true,
-    message: "Connected to SafeRoute real-time server.",
-  });
+  const joined = new Set();
+  let lastUpdateAt = 0;
 
-  // Client joins active journey room
-  socket.on("journey:join", (data) => {
-    if (!data || typeof data.journeyId !== "string") {
-      return;
+  socket.emit("connection:ready", { connected: true });
+
+  // The client joins ITS OWN journey room; ownership is checked in the database
+  socket.on("journey:join", async (data, ack) => {
+    try {
+      const journeyId = data?.journeyId;
+      if (typeof journeyId !== "string" || !OBJECT_ID.test(journeyId)) throw new Error("invalid journey");
+      const journey = await Journey.findOne({ _id: journeyId, user: socket.data.userId, status: "active" });
+      if (!journey) throw new Error("journey not found");
+      socket.join(`journey:${journeyId}`);
+      joined.add(journeyId);
+      if (!monitor.has(journeyId)) monitor.register(journey);
+      if (typeof ack === "function") ack({ ok: true, monitoring: monitor.get(journeyId).coords.length >= 2 });
+    } catch (error) {
+      if (typeof ack === "function") ack({ ok: false, message: error.message });
     }
-    socket.join(`journey:${data.journeyId}`);
-    console.log(`Socket ${socket.id} joined journey:${data.journeyId}`);
   });
 
-  // Client notifies that user has made a direction change / turn
+  socket.on("location:update", async (data) => {
+    const nowMs = Date.now();
+    if (nowMs - lastUpdateAt < MIN_UPDATE_INTERVAL_MS) return;
+    lastUpdateAt = nowMs;
+
+    const parsed = locationUpdate.safeParse(data);
+    if (!parsed.success || !joined.has(parsed.data.journeyId)) return;
+    const { journeyId, ...loc } = parsed.data;
+    try {
+      await monitor.handleLocation(journeyId, loc, (event, payload) => io.to(`journey:${journeyId}`).emit(event, payload));
+    } catch (error) {
+      console.error("journey monitor error:", error.message);
+      socket.emit("journey:monitor_error", { message: "Live safety monitoring hit a problem. Navigation continues." });
+    }
+  });
+
+  // Asks the app to show the "how does this road feel?" prompt for the road just entered
   socket.on("navigation:turn_taken", (data) => {
-    const { journeyId, turnIndex, roadName, maneuver, location } = data || {};
-    // Emit prompt event back so the app displays the safety popup
+    const { journeyId, turnIndex, roadName, maneuver } = data || {};
+    if (typeof journeyId !== "string" || !joined.has(journeyId)) return;
     socket.emit("safety:prompt_feedback", {
       journeyId,
-      turnIndex: turnIndex || 0,
-      roadName: roadName || "Turned Road",
-      maneuver: maneuver || "turn",
-      location,
-      timestamp: new Date().toISOString(),
+      turnIndex: Number.isInteger(turnIndex) ? turnIndex : 0,
+      roadName: String(roadName || "Current road").slice(0, 200),
+      maneuver: String(maneuver || "turn").slice(0, 40),
     });
   });
 
-  // Client submits road safety feedback immediately via socket
-  socket.on("feedback:submit", async (feedbackData, callback) => {
-    try {
-      const {
-        journeyId,
-        roadName = "Current Road",
-        turnIndex = 0,
-        maneuver = "turn",
-        safetyScore = 4,
-        safetyLevel = "safe",
-        lighting = "well_lit",
-        roadCondition = "good",
-        crowdLevel = "moderate",
-        tags = [],
-        comment = "",
-        location,
-      } = feedbackData || {};
-
-      let coordinates = [80.2707, 13.0827];
-      if (location) {
-        if (Array.isArray(location.coordinates)) {
-          coordinates = location.coordinates;
-        } else if (Number.isFinite(location.longitude) && Number.isFinite(location.latitude)) {
-          coordinates = [location.longitude, location.latitude];
-        }
-      }
-
-      const payload = {
-        journeyId: journeyId || undefined,
-        roadName,
-        turnIndex: Number(turnIndex),
-        maneuver,
-        safetyScore: Number(safetyScore),
-        safetyLevel,
-        lighting,
-        roadCondition,
-        crowdLevel,
-        tags: Array.isArray(tags) ? tags : [],
-        comment: typeof comment === "string" ? comment.trim() : "",
-        location: {
-          type: "Point",
-          coordinates,
-        },
-        reportedAt: new Date(),
-      };
-
-      let saved = null;
-      if (mongoose.connection.readyState === 1) {
-        try {
-          saved = await CrowdReport.create(payload);
-
-          if (journeyId) {
-            await Journey.findByIdAndUpdate(journeyId, {
-              $push: { feedbacks: saved._id },
-            }).catch(() => null);
-          }
-        } catch {
-          // fallback
-        }
-      }
-
-      if (!saved) {
-        saved = {
-          ...payload,
-          _id: `sock-fb-${Date.now()}`,
-          createdAt: new Date(),
-        };
-      }
-
-      // Acknowledge sender
-      if (typeof callback === "function") {
-        callback({ success: true, feedback: saved });
-      }
-      socket.emit("feedback:saved", { success: true, feedback: saved });
-
-      // Broadcast immediately to everyone on the app
-      io.emit("feedback:new", saved);
-      io.emit("safety:update", {
-        roadName,
-        safetyScore: Number(safetyScore),
-        safetyLevel,
-        location: coordinates,
-        timestamp: new Date().toISOString(),
-      });
-
-      if (journeyId) {
-        io.to(`journey:${journeyId}`).emit("journey:feedback_added", saved);
-      }
-    } catch (err) {
-      console.error("Error processing socket feedback:", err);
-      if (typeof callback === "function") {
-        callback({ success: false, error: err.message });
-      }
-    }
-  });
-
-  socket.on("location:update", (data) => {
-    if (data?.journeyId) {
-      socket.to(`journey:${data.journeyId}`).emit("location:changed", data);
+  socket.on("journey:leave", (data) => {
+    const id = data?.journeyId;
+    if (joined.delete(id)) {
+      socket.leave(`journey:${id}`);
+      monitor.unregister(id);
     }
   });
 
   socket.on("disconnect", () => {
-    // disconnected
+    for (const id of joined) monitor.unregister(id);
   });
 }
 

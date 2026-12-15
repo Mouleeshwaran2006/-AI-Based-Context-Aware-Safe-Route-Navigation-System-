@@ -27,20 +27,66 @@ export type NavigationStep = {
   endLocation: Coordinate;
 };
 
+export type RouteHotspot = {
+  id: string;
+  category: string;
+  latitude: number;
+  longitude: number;
+  severity: number;
+  distanceMeters: number;
+  description: string;
+};
+
 export type RouteOption = {
   id: string;
   name: string;
   distanceMeters: number;
   durationSeconds: number;
   safetyScore: number | null;
+  riskScore?: number | null;
   riskLevel: RouteRiskLevel;
   coordinates: Coordinate[];
   encodedPolyline?: string;
   segments?: RouteSegment[];
   steps?: NavigationStep[];
   warnings?: string[];
+  hotspots?: RouteHotspot[];
+  maxSegmentRisk?: number;
+  highRiskExposureMeters?: number;
+  dataCoverage?: number;
   utility?: number;
   isRecommended?: boolean;
+};
+
+export type AiStatus = {
+  available: boolean;
+  message?: string;
+  modelType?: string;
+  dataProvenance?: { name?: string; kind?: string; verified?: boolean; warning?: string };
+};
+
+export type RoutePlan = {
+  routes: RouteOption[];
+  recommendedRouteId: string | null;
+  aiExplanation: string | null;
+  aiStatus: AiStatus | null;
+};
+
+/** Pushed by the server during a journey (plan section 8). */
+export type RouteAlternativesEvent = {
+  reason: 'deviation' | 'risk_increase' | 'new_report';
+  currentRiskScore: number | null;
+  recommendedRouteId: string;
+  aiExplanation: string;
+  routes: RouteOption[];
+};
+
+export type RiskUpdateEvent = {
+  riskScore: number;
+  safetyScore: number;
+  riskLevel: RouteRiskLevel;
+  warnings: string[];
+  previousRiskScore: number | null;
 };
 
 export type JourneyRequest = {
@@ -80,4 +126,12 @@ export type HistoricalIncident = {
   occurredAt: string;
   verificationStatus: string;
   status: string;
+  source?: string;
 };
+
+export type IncidentCategory =
+  | 'harassment'
+  | 'poor_lighting'
+  | 'unsafe_area'
+  | 'suspicious_activity'
+  | 'other';

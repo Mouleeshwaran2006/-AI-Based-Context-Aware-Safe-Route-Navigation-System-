@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { auth } from './auth';
 
 export const API_URL =
   process.env.EXPO_PUBLIC_API_URL?.replace(/\/api\/?$/, '') ||
@@ -10,6 +11,15 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+});
+
+// Every request carries the signed-in user's token (refreshed automatically by Firebase).
+api.interceptors.request.use(async (config) => {
+  const user = auth.currentUser;
+  if (user && !config.headers.Authorization) {
+    config.headers.Authorization = `Bearer ${await user.getIdToken()}`;
+  }
+  return config;
 });
 
 api.interceptors.response.use(

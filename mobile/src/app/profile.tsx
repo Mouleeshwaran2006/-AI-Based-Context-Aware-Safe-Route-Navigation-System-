@@ -12,6 +12,7 @@ import {
 import { useRouter } from 'expo-router';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth } from '../services/auth';
+import { cacheContacts } from '../services/sos';
 import {
   addEmergencyContact,
   deleteEmergencyContact,
@@ -44,6 +45,13 @@ export default function ProfileScreen() {
   const [confirmDeleteContactId, setConfirmDeleteContactId] = useState<
     string | null
   >(null);
+
+  // Keep an on-device copy so SOS can still text your contacts when the network is down
+  useEffect(() => {
+    void cacheContacts(
+      contacts.filter((c) => c.enabled).map((c) => ({ name: c.name, phone: c.phone || c.phoneNumber || '' })),
+    );
+  }, [contacts]);
 
   useEffect(() => {
     let active = true;

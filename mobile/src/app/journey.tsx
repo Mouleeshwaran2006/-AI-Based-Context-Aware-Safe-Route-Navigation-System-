@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -9,231 +9,364 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  Vibration,
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Location from 'expo-location';
+import { useRouter } from 'expo-router';
 import BottomNavigation from '../components/common/BottomNavigation';
 import RouteMap from '../components/map/RouteMap';
 import { connectSocket } from '../services/socket';
 import {
-  calculateRoutes,
   createJourney,
   getHistoricalFeedback,
   getHistoricalIncidents,
   submitRoadSafetyFeedback,
+  updateJourney,
+  withCoordinates,
 } from '../services/routes';
+import { getJourneySession } from '../services/journeySession';
+import { getRiskLabel } from '../services/safety';
+import { confirmAndSendSos } from '../services/sos';
+import { formatDistance, formatDuration, haversineMeters, resamplePath } from '../utils/geo';
 import type {
   Coordinate,
   HistoricalIncident,
-  NavigationStep,
+  RiskUpdateEvent,
   RoadSafetyFeedback,
+  RouteAlternativesEvent,
   RouteOption,
 } from '../types/route';
 
-const DEFAULT_STEPS: NavigationStep[] = [
-  {
-    instruction: 'Head northeast on Main Arterial',
-    maneuver: 'depart',
-    roadName: 'Main Arterial Road',
-    distanceMeters: 450,
-    durationSeconds: 120,
-    startLocation: { latitude: 13.0827, longitude: 80.2707 },
-    endLocation: { latitude: 13.078, longitude: 80.268 },
-  },
-  {
-    instruction: 'Turn right onto Grand Southern Trunk Rd',
-    maneuver: 'turn-right',
-    roadName: 'Grand Southern Trunk Rd',
-    distanceMeters: 1200,
-    durationSeconds: 240,
-    startLocation: { latitude: 13.078, longitude: 80.268 },
-    endLocation: { latitude: 13.065, longitude: 80.258 },
-  },
-  {
-    instruction: 'Turn left onto Anna Salai',
-    maneuver: 'turn-left',
-    roadName: 'Anna Salai',
-    distanceMeters: 1800,
-    durationSeconds: 320,
-    startLocation: { latitude: 13.065, longitude: 80.258 },
-    endLocation: { latitude: 13.05, longitude: 80.252 },
-  },
-  {
-    instruction: 'Turn right onto Usman Road',
-    maneuver: 'turn-right',
-    roadName: 'Usman Road',
-    distanceMeters: 800,
-    durationSeconds: 160,
-    startLocation: { latitude: 13.05, longitude: 80.252 },
-    endLocation: { latitude: 13.04, longitude: 80.25 },
-  },
-  {
-    instruction: 'Arrive at destination safely',
-    maneuver: 'straight',
-    roadName: 'T Nagar Destination',
-    distanceMeters: 100,
-    durationSeconds: 30,
-    startLocation: { latitude: 13.04, longitude: 80.25 },
-    endLocation: { latitude: 13.04, longitude: 80.25 },
-  },
-];
+const STEP_REACHED_METERS = 35;
+const ARRIVAL_METERS = 40;
+const FEEDBACK_PROMPT_GAP_MS = 90_000;
+const DEMO_TICK_MS = 1500;
+const DEMO_SPACING_METERS = 40;
+const DEMO_DRIFT_DEGREES = 0.003; // ~330 m north of the route
+
+const REASON_TEXT: Record<RouteAlternativesEvent['reason'], string> = {
+  deviation: 'You have left the planned route.',
+  risk_increase: 'Safety conditions ahead have worsened.',
+  new_report: 'A new safety report was made near your route.',
+};
 
 export default function JourneyScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{
-    routeName?: string;
-    source?: string;
-    destination?: string;
-    originLat?: string;
-    originLng?: string;
-    destLat?: string;
-    destLng?: string;
-    duration?: string;
-    distance?: string;
-    safetyScore?: string;
-    riskLevel?: string;
-    routeId?: string;
-  }>();
+  const session = useMemo(() => getJourneySession(), []);
 
+  const [route, setRoute] = useState<RouteOption | null>(session?.route ?? null);
   const [isActive, setIsActive] = useState(true);
   const [journeyId, setJourneyId] = useState<string | null>(null);
+  const [monitoring, setMonitoring] = useState<'starting' | 'live' | 'offline'>('starting');
+  const [monitorNote, setMonitorNote] = useState<string | null>(null);
+  const [position, setPosition] = useState<Coordinate | null>(session?.origin ?? null);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
-  const [steps, setSteps] = useState<NavigationStep[]>(DEFAULT_STEPS);
-  const [currentSafetyScore, setCurrentSafetyScore] = useState(
-    Number(params.safetyScore) || 88,
-  );
+  const [distanceLeft, setDistanceLeft] = useState<number | null>(null);
+  const [liveRisk, setLiveRisk] = useState<RiskUpdateEvent | null>(null);
+  const [offer, setOffer] = useState<RouteAlternativesEvent | null>(null);
+  const [offerRoutes, setOfferRoutes] = useState<RouteOption[]>([]);
+  const [offerSelectedId, setOfferSelectedId] = useState<string | null>(null);
+  const [demo, setDemo] = useState(false);
+  const [lastSavedNotice, setLastSavedNotice] = useState<string | null>(null);
 
-  // Route map states
-  const origin: Coordinate = {
-    latitude: Number(params.originLat) || 13.0827,
-    longitude: Number(params.originLng) || 80.2707,
-  };
-  const destination: Coordinate = {
-    latitude: Number(params.destLat) || 13.04,
-    longitude: Number(params.destLng) || 80.25,
-  };
-  const [routeOptions, setRouteOptions] = useState<RouteOption[]>([]);
-  const currentStep = steps[currentStepIndex] || steps[0];
-  const currentPosition = currentStep.startLocation;
-
-  // Turn Feedback Popup Modal States
+  // Turn feedback popup
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false);
   const [feedbackRoadName, setFeedbackRoadName] = useState('');
   const [feedbackManeuver, setFeedbackManeuver] = useState('turn');
+  const [feedbackTurnIndex, setFeedbackTurnIndex] = useState(0);
   const [feedbackRating, setFeedbackRating] = useState<number>(5);
   const [feedbackLighting, setFeedbackLighting] = useState<'well_lit' | 'dim' | 'dark'>('well_lit');
   const [feedbackCondition, setFeedbackCondition] = useState<'good' | 'moderate' | 'poor'>('good');
   const [feedbackComment, setFeedbackComment] = useState('');
   const [feedbackMedia, setFeedbackMedia] = useState<string | null>(null);
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
-  const [lastSavedNotice, setLastSavedNotice] = useState<string | null>(null);
 
-  // Historical data states
+  // Historical data
   const [historicalIncidents, setHistoricalIncidents] = useState<HistoricalIncident[]>([]);
   const [recentFeedbacks, setRecentFeedbacks] = useState<RoadSafetyFeedback[]>([]);
   const [showHistory, setShowHistory] = useState(false);
 
-  // Socket connection
+  // Refs let long-lived callbacks (GPS, sockets, timers) see current values without re-subscribing
   const socketRef = useRef<ReturnType<typeof connectSocket> | null>(null);
+  const routeRef = useRef<RouteOption | null>(route);
+  const journeyIdRef = useRef<string | null>(null);
+  const stepIndexRef = useRef(0);
+  const arrivedRef = useRef(false);
+  const lastPromptAtRef = useRef(0);
+  const simPathRef = useRef<Coordinate[]>([]);
+  const simIndexRef = useRef(0);
+  const driftTicksRef = useRef(0);
 
-  useEffect(() => {
-    // 1. Initialize real-time socket connection
-    const socket = connectSocket();
-    socketRef.current = socket;
+  const steps = route?.steps ?? [];
+  const currentStep = steps[Math.min(currentStepIndex, Math.max(steps.length - 1, 0))];
+  const destination = session?.destination ?? null;
 
-    socket.on('safety:update', (data: { roadName: string; safetyScore: number }) => {
-      if (data?.safetyScore) {
-        setLastSavedNotice(`Live update: ${data.roadName} safety refreshed.`);
+  const joinJourneyRoom = useCallback((id: string) => {
+    const socket = socketRef.current;
+    if (!socket) return;
+    socket.emit('journey:join', { journeyId: id }, (ack?: { ok: boolean; message?: string }) => {
+      if (ack?.ok) {
+        setMonitoring('live');
+        setMonitorNote(null);
+      } else {
+        setMonitoring('offline');
+        setMonitorNote(ack?.message ?? 'Live safety monitoring could not start.');
       }
     });
-
-    socket.on('safety:prompt_feedback', (data: { roadName: string; maneuver: string }) => {
-      setFeedbackRoadName(data.roadName || 'Current Road');
-      setFeedbackManeuver(data.maneuver || 'turn');
-      setFeedbackModalVisible(true);
-    });
-
-    // 2. Fetch routes and steps from backend
-    calculateRoutes({ origin, destination, mode: 'ALL' })
-      .then((res) => {
-        setRouteOptions(res);
-        if (res[0]?.steps && res[0].steps.length > 0) {
-          setSteps(res[0].steps);
-        }
-      })
-      .catch(() => null);
-
-    // 3. Create active journey record in backend database
-    createJourney({
-      source: origin,
-      destination,
-      routeName: params.routeName || 'Route A',
-      safetyScore: currentSafetyScore,
-      steps: DEFAULT_STEPS,
-    })
-      .then((res) => {
-        if (res?.journey?._id) {
-          setJourneyId(res.journey._id);
-          socket.emit('journey:join', { journeyId: res.journey._id });
-        }
-      })
-      .catch(() => null);
-
-    // 4. Load historical incidents & crowd feedback
-    Promise.all([
-      getHistoricalIncidents({ limit: 5 }),
-      getHistoricalFeedback({ limit: 5 }),
-    ])
-      .then(([inc, fb]) => {
-        setHistoricalIncidents(inc);
-        setRecentFeedbacks(fb);
-      })
-      .catch(() => null);
-
-    return () => {
-      socket.off('safety:update');
-      socket.off('safety:prompt_feedback');
-    };
   }, []);
 
-  /**
-   * Called whenever user completes or simulates taking a turn / direction change.
-   */
-  const handleTakeDirectionChange = (nextIndex: number) => {
-    if (nextIndex >= steps.length) {
-      Alert.alert('Destination Reached', 'You have arrived safely at your destination!');
+  const finishJourney = useCallback(
+    (kind: 'arrived' | 'ended') => {
+      if (arrivedRef.current) return;
+      arrivedRef.current = true;
       setIsActive(false);
-      return;
-    }
+      setDemo(false);
+      const id = journeyIdRef.current;
+      if (id) {
+        updateJourney(id, { status: kind === 'arrived' ? 'completed' : 'cancelled' }).catch(() => null);
+        socketRef.current?.emit('journey:leave', { journeyId: id });
+      }
+      if (kind === 'arrived') {
+        Alert.alert('You have arrived', 'Your journey is complete. Stay safe!');
+      }
+    },
+    [],
+  );
 
-    const previousStep = steps[currentStepIndex];
-    const newStep = steps[nextIndex];
-    setCurrentStepIndex(nextIndex);
-
-    // Prompt the safety feedback modal about the newly entered road segment!
-    const roadToReview = newStep.roadName || previousStep.roadName || 'Current Road';
-    const maneuverTaken = newStep.maneuver || 'turn';
-
-    setFeedbackRoadName(roadToReview);
-    setFeedbackManeuver(maneuverTaken);
-    setFeedbackRating(5);
-    setFeedbackLighting('well_lit');
-    setFeedbackCondition('good');
-    setFeedbackComment('');
-    setFeedbackMedia(null);
+  const promptFeedback = useCallback((stepIndex: number) => {
+    const step = routeRef.current?.steps?.[stepIndex];
+    if (!step || step.maneuver === 'arrive' || step.maneuver === 'depart') return;
+    if (Date.now() - lastPromptAtRef.current < FEEDBACK_PROMPT_GAP_MS) return;
+    lastPromptAtRef.current = Date.now();
+    setFeedbackRoadName(step.roadName);
+    setFeedbackManeuver(step.maneuver);
+    setFeedbackTurnIndex(stepIndex);
     setFeedbackModalVisible(true);
+  }, []);
 
-    // Notify backend socket
-    if (socketRef.current && journeyId) {
-      socketRef.current.emit('navigation:turn_taken', {
-        journeyId,
-        turnIndex: nextIndex,
-        roadName: roadToReview,
-        maneuver: maneuverTaken,
-        location: newStep.startLocation,
-      });
+  /** Single entry point for every position fix, real GPS or demo. */
+  const onPosition = useCallback(
+    (coord: Coordinate, accuracy?: number) => {
+      setPosition(coord);
+      const active = routeRef.current;
+      if (!active || arrivedRef.current) return;
+
+      const id = journeyIdRef.current;
+      const socket = socketRef.current;
+      if (id && socket?.connected) {
+        socket.emit('location:update', {
+          journeyId: id,
+          latitude: coord.latitude,
+          longitude: coord.longitude,
+          ...(accuracy !== undefined ? { accuracy } : {}),
+        });
+      }
+
+      if (session) {
+        const toDestination = haversineMeters(coord, session.destination);
+        setDistanceLeft(toDestination);
+        if (toDestination <= ARRIVAL_METERS) {
+          finishJourney('arrived');
+          return;
+        }
+      }
+
+      const list = active.steps ?? [];
+      let index = stepIndexRef.current;
+      while (
+        index < list.length - 1 &&
+        list[index].endLocation &&
+        haversineMeters(coord, list[index].endLocation) < STEP_REACHED_METERS
+      ) {
+        index += 1;
+      }
+      if (index !== stepIndexRef.current) {
+        stepIndexRef.current = index;
+        setCurrentStepIndex(index);
+        promptFeedback(index);
+      }
+    },
+    [finishJourney, promptFeedback, session],
+  );
+  const onPositionRef = useRef(onPosition);
+  onPositionRef.current = onPosition;
+
+  // ---- start the journey on the server and listen for live safety events -----------------
+  useEffect(() => {
+    if (!session) return undefined;
+    const socket = connectSocket();
+    socketRef.current = socket;
+    let cancelled = false;
+
+    const onConnect = () => {
+      if (journeyIdRef.current) joinJourneyRoom(journeyIdRef.current);
+    };
+    const onDisconnect = () => setMonitoring('offline');
+    const onRisk = (event: RiskUpdateEvent) => setLiveRisk(event);
+    const onDeviation = () => setLastSavedNotice('You seem to be off the planned route. Checking safer options...');
+    const onAlternatives = (event: RouteAlternativesEvent) => {
+      const routes = withCoordinates(event.routes, event.recommendedRouteId);
+      setOffer(event);
+      setOfferRoutes(routes);
+      setOfferSelectedId(event.recommendedRouteId);
+      Vibration.vibrate(400);
+    };
+    const onArrived = () => finishJourney('arrived');
+    const onMonitorError = (event: { message?: string }) =>
+      setLastSavedNotice(event?.message ?? 'Live safety monitoring hit a problem.');
+    const onSafetyUpdate = (event: { roadName?: string }) =>
+      setLastSavedNotice(`New safety report received${event?.roadName ? ` for ${event.roadName}` : ''}.`);
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('route:risk_update', onRisk);
+    socket.on('route:deviation', onDeviation);
+    socket.on('route:alternatives', onAlternatives);
+    socket.on('journey:arrived', onArrived);
+    socket.on('journey:monitor_error', onMonitorError);
+    socket.on('safety:update', onSafetyUpdate);
+
+    (async () => {
+      try {
+        const r = session.route;
+        const response = await createJourney({
+          source: { ...session.origin, address: session.originLabel },
+          destination: { ...session.destination, address: session.destinationLabel },
+          selectedRouteId: r.id,
+          routeName: r.name,
+          safetyScore: r.safetyScore,
+          riskLevel: r.riskLevel,
+          distanceMeters: r.distanceMeters,
+          durationSeconds: r.durationSeconds,
+          encodedPolyline: r.encodedPolyline,
+          steps: r.steps,
+        });
+        if (cancelled) return;
+        const id: string = response.journey._id;
+        journeyIdRef.current = id;
+        setJourneyId(id);
+        if (socket.connected) joinJourneyRoom(id);
+      } catch (error) {
+        if (cancelled) return;
+        setMonitoring('offline');
+        setMonitorNote(
+          error instanceof Error
+            ? `${error.message} Navigation still works, but live safety monitoring and SOS records need you to be signed in.`
+            : 'Live safety monitoring is unavailable.',
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('route:risk_update', onRisk);
+      socket.off('route:deviation', onDeviation);
+      socket.off('route:alternatives', onAlternatives);
+      socket.off('journey:arrived', onArrived);
+      socket.off('journey:monitor_error', onMonitorError);
+      socket.off('safety:update', onSafetyUpdate);
+      if (journeyIdRef.current) socket.emit('journey:leave', { journeyId: journeyIdRef.current });
+    };
+  }, [session, joinJourneyRoom, finishJourney]);
+
+  // ---- real GPS tracking (disabled while the demo driver is running) ---------------------
+  useEffect(() => {
+    if (!isActive || demo || !session) return undefined;
+    let cancelled = false;
+    let subscription: Location.LocationSubscription | null = null;
+
+    (async () => {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') {
+        setLastSavedNotice('Location permission was denied. Use "Demo drive" to try navigation without GPS.');
+        return;
+      }
+      subscription = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.High, distanceInterval: 10, timeInterval: 2000 },
+        (fix) =>
+          onPositionRef.current(
+            { latitude: fix.coords.latitude, longitude: fix.coords.longitude },
+            fix.coords.accuracy ?? undefined,
+          ),
+      );
+      if (cancelled) subscription.remove();
+    })().catch(() => setLastSavedNotice('Could not start GPS tracking.'));
+
+    return () => {
+      cancelled = true;
+      subscription?.remove();
+    };
+  }, [isActive, demo, session]);
+
+  // ---- demo driver: replays the route as if you were driving it --------------------------
+  useEffect(() => {
+    if (!demo || !isActive || !route) return undefined;
+    simPathRef.current = resamplePath(route.coordinates, DEMO_SPACING_METERS);
+    simIndexRef.current = 0;
+    const timer = setInterval(() => {
+      const path = simPathRef.current;
+      const i = simIndexRef.current;
+      if (i >= path.length) {
+        clearInterval(timer);
+        return;
+      }
+      let point = path[i];
+      if (driftTicksRef.current > 0) {
+        driftTicksRef.current -= 1;
+        point = { latitude: point.latitude + DEMO_DRIFT_DEGREES, longitude: point.longitude };
+      } else {
+        simIndexRef.current = i + 1;
+      }
+      onPositionRef.current(point, 8);
+    }, DEMO_TICK_MS);
+    return () => clearInterval(timer);
+  }, [demo, isActive, route]);
+
+  // ---- context data ------------------------------------------------------------------------
+  useEffect(() => {
+    getHistoricalIncidents({ limit: 10 }).then(setHistoricalIncidents).catch(() => null);
+    getHistoricalFeedback({ limit: 5 }).then(setRecentFeedbacks).catch(() => null);
+  }, []);
+
+  const switchToRoute = (routeId: string) => {
+    const chosen = offerRoutes.find((r) => r.id === routeId);
+    if (!chosen) return;
+    setRoute(chosen);
+    routeRef.current = chosen;
+    stepIndexRef.current = 0;
+    setCurrentStepIndex(0);
+    setOffer(null);
+    setOfferRoutes([]);
+    setLiveRisk(null);
+    setLastSavedNotice(`Switched to ${chosen.name}.`);
+
+    const id = journeyIdRef.current;
+    if (id) {
+      updateJourney(id, {
+        selectedRouteId: chosen.id,
+        routeName: chosen.name,
+        safetyScore: chosen.safetyScore,
+        riskLevel: chosen.riskLevel,
+        distanceMeters: chosen.distanceMeters,
+        durationSeconds: chosen.durationSeconds,
+        encodedPolyline: chosen.encodedPolyline,
+        steps: chosen.steps,
+      })
+        .then(() => {
+          socketRef.current?.emit('journey:leave', { journeyId: id });
+          joinJourneyRoom(id);
+        })
+        .catch((error: Error) => setLastSavedNotice(`Route changed here, but not saved online: ${error.message}`));
     }
+  };
+
+  const dismissOffer = () => {
+    setOffer(null);
+    setOfferRoutes([]);
   };
 
   /**
@@ -289,239 +422,271 @@ export default function JourneyScreen() {
   };
 
   /**
-   * Immediately saves road feedback to the database & broadcasts via socket.
+   * Saves the road feedback. Failure is shown honestly: nothing is "logged locally".
    */
   const handleSubmitSafetyFeedback = async () => {
+    if (!position) {
+      Alert.alert('Location needed', 'We need your current position to attach feedback to a place.');
+      return;
+    }
     setSubmittingFeedback(true);
-    const feedbackPayload: Partial<RoadSafetyFeedback> = {
-      journeyId: journeyId || undefined,
-      roadName: feedbackRoadName,
-      turnIndex: currentStepIndex,
-      maneuver: feedbackManeuver,
-      safetyScore: feedbackRating,
-      safetyLevel: feedbackRating >= 4 ? 'safe' : feedbackRating === 3 ? 'moderate' : 'unsafe',
-      lighting: feedbackLighting,
-      roadCondition: feedbackCondition,
-      crowdLevel: feedbackCondition === 'poor' ? 'isolated' : 'moderate',
-      tags: [feedbackLighting, feedbackCondition],
-      comment: feedbackComment,
-      mediaUri: feedbackMedia || undefined,
-      photos: feedbackMedia ? [feedbackMedia] : [],
-      location: currentPosition,
-    };
-
     try {
-      // 1. Send immediately to backend API (saves to MongoDB)
-      const res = await submitRoadSafetyFeedback(feedbackPayload);
-
-      // 2. Emit over Socket.IO for immediate real-time synchronization
-      if (socketRef.current) {
-        socketRef.current.emit('feedback:submit', {
-          ...feedbackPayload,
-          location: currentPosition,
-        });
-      }
-
-      // 3. Immediately update local state & recent feedback list
-      if (res?.feedback) {
-        setRecentFeedbacks((prev) => [res.feedback, ...prev]);
-      }
-
-      // Re-calculate updated live safety score
-      const newScore = Math.min(
-        98,
-        Math.max(30, Math.round(currentSafetyScore * 0.8 + feedbackRating * 4)),
-      );
-      setCurrentSafetyScore(newScore);
-
-      setLastSavedNotice(
-        `✅ Feedback saved to database immediately for ${feedbackRoadName}!`,
-      );
+      const response = await submitRoadSafetyFeedback({
+        journeyId: journeyIdRef.current || undefined,
+        roadName: feedbackRoadName || 'Current road',
+        turnIndex: feedbackTurnIndex,
+        maneuver: feedbackManeuver,
+        safetyScore: feedbackRating,
+        safetyLevel: feedbackRating >= 4 ? 'safe' : feedbackRating === 3 ? 'moderate' : 'unsafe',
+        lighting: feedbackLighting,
+        roadCondition: feedbackCondition,
+        crowdLevel: feedbackCondition === 'poor' ? 'isolated' : 'moderate',
+        tags: [feedbackLighting, feedbackCondition],
+        comment: feedbackComment.trim() || undefined,
+        mediaUri: feedbackMedia || undefined,
+        photos: feedbackMedia ? [feedbackMedia] : [],
+        location: position,
+      });
+      if (response?.feedback) setRecentFeedbacks((prev) => [response.feedback, ...prev]);
+      setLastSavedNotice(`Thanks! Your feedback for ${feedbackRoadName || 'this road'} was saved.`);
       setFeedbackModalVisible(false);
-    } catch {
-      // If offline, still acknowledge and record locally
-      setLastSavedNotice(
-        `✅ Feedback logged locally & synced to app state for ${feedbackRoadName}!`,
+      setFeedbackComment('');
+      setFeedbackMedia(null);
+    } catch (error) {
+      Alert.alert(
+        'Feedback was not saved',
+        `${error instanceof Error ? error.message : 'Unknown problem.'}\nPlease try again.`,
       );
-      setFeedbackModalVisible(false);
     } finally {
       setSubmittingFeedback(false);
     }
   };
 
   const handleEndJourney = () => {
-    Alert.alert(
-      'End Journey',
-      'Are you sure you want to conclude this journey?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'End Journey',
-          style: 'destructive',
-          onPress: () => {
-            setIsActive(false);
-            Alert.alert('Journey Ended', 'You have arrived safely.');
-            router.replace('/map');
-          },
+    Alert.alert('End navigation?', 'This will stop live tracking for this journey.', [
+      { text: 'Keep going', style: 'cancel' },
+      {
+        text: 'End',
+        style: 'destructive',
+        onPress: () => {
+          finishJourney('ended');
+          router.replace('/');
         },
-      ],
-    );
+      },
+    ]);
   };
+
+  if (!session || !route) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={extra.emptyWrap}>
+          <Text style={styles.heading}>No active journey</Text>
+          <Text style={extra.emptyText}>Plan a route first, then choose Start navigation.</Text>
+          <Pressable style={styles.endButton} onPress={() => router.replace('/map')}>
+            <Text style={styles.endButtonText}>Plan a route</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const mapRoutes: RouteOption[] = [
+    route,
+    ...offerRoutes.map((r) => ({ ...r, id: `alt-${r.id}` })),
+  ];
+  const mapSelected = offer && offerSelectedId ? `alt-${offerSelectedId}` : route.id;
+  const scoreText = route.safetyScore === null ? 'Not available' : `${route.safetyScore}/100`;
+  const dataKind = session.aiStatus?.dataProvenance;
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView
-        contentContainerStyle={styles.container}
-        showsVerticalScrollIndicator={false}
-      >
+      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
           <View>
             <Text style={styles.eyebrow}>LIVE SAFE NAVIGATION</Text>
-            <Text style={styles.heading}>Journey Navigation</Text>
+            <Text style={styles.heading}>Journey</Text>
           </View>
-          <View
-            style={[
-              styles.statusBadge,
-              { backgroundColor: isActive ? '#EAF6F1' : '#FFF0EF' },
-            ]}
-          >
-            <Text
-              style={[
-                styles.statusBadgeText,
-                { color: isActive ? '#16865D' : '#C83E42' },
-              ]}
-            >
+          <View style={[styles.statusBadge, { backgroundColor: isActive ? '#EAF6F1' : '#FFF0EF' }]}>
+            <Text style={[styles.statusBadgeText, { color: isActive ? '#16865D' : '#C83E42' }]}>
               {isActive ? '● Live' : 'Concluded'}
             </Text>
           </View>
         </View>
 
-        {/* Embedded Live Map Displaying Routes */}
         <View style={styles.mapCard}>
           <RouteMap
-            origin={origin}
-            destination={destination}
-            routes={routeOptions}
-            selectedRouteId={params.routeId || routeOptions[0]?.id || 'route-1'}
-            onRouteSelect={() => {}}
-            currentPosition={currentPosition}
+            origin={session.origin}
+            destination={session.destination}
+            routes={mapRoutes}
+            selectedRouteId={mapSelected}
+            onRouteSelect={(id) => {
+              if (id.startsWith('alt-')) setOfferSelectedId(id.slice(4));
+            }}
+            currentPosition={position}
           />
         </View>
 
-        {/* Real-time database update notification banner */}
+        {/* Safety alert: only OFFERS a change, the traveller decides */}
+        {offer ? (
+          <View style={extra.alertCard}>
+            <Text style={extra.alertTitle}>⚠️ {REASON_TEXT[offer.reason]}</Text>
+            <Text style={extra.alertBody}>{offer.aiExplanation}</Text>
+            {offer.routes.map((alt) => {
+              const selected = alt.id === offerSelectedId;
+              return (
+                <Pressable
+                  key={alt.id}
+                  style={[extra.altRow, selected && extra.altRowSelected]}
+                  onPress={() => setOfferSelectedId(alt.id)}
+                >
+                  <Text style={extra.altName}>
+                    {alt.name}
+                    {alt.id === offer.recommendedRouteId ? '  · recommended' : ''}
+                  </Text>
+                  <Text style={extra.altMeta}>
+                    {alt.safetyScore === null ? 'No score' : `Safety ${alt.safetyScore}/100`} ·{' '}
+                    {formatDuration(alt.durationSeconds)} · {formatDistance(alt.distanceMeters)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            <View style={extra.alertActions}>
+              <Pressable style={extra.alertKeep} onPress={dismissOffer}>
+                <Text style={extra.alertKeepText}>Keep current route</Text>
+              </Pressable>
+              <Pressable
+                style={extra.alertSwitch}
+                onPress={() => offerSelectedId && switchToRoute(offerSelectedId)}
+              >
+                <Text style={extra.alertSwitchText}>Switch route</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        {monitoring === 'offline' && monitorNote ? (
+          <View style={extra.warnBanner}>
+            <Text style={extra.warnText}>{monitorNote}</Text>
+          </View>
+        ) : null}
+
         {lastSavedNotice ? (
           <View style={styles.noticeBanner}>
             <Text style={styles.noticeText}>{lastSavedNotice}</Text>
           </View>
         ) : null}
 
-        {/* Current Turn-by-Turn Instruction Banner */}
-        <View style={styles.turnCard}>
-          <View style={styles.maneuverIconBox}>
-            <Text style={styles.maneuverSymbol}>
-              {currentStep.maneuver.includes('right')
-                ? '↱'
-                : currentStep.maneuver.includes('left')
-                ? '↰'
-                : '↑'}
-            </Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.instructionText}>{currentStep.instruction}</Text>
-            <Text style={styles.roadDetail}>
-              Road: {currentStep.roadName} · {currentStep.distanceMeters}m
-            </Text>
-            {steps[currentStepIndex + 1] ? (
-              <Text style={styles.nextTurnSubtext}>
-                Next: {steps[currentStepIndex + 1].instruction}
-              </Text>
-            ) : null}
-          </View>
-        </View>
-
-        {/* Direction Change Simulator Trigger */}
-        {isActive && currentStepIndex < steps.length - 1 ? (
-          <Pressable
-            accessibilityRole="button"
-            style={styles.turnActionButton}
-            onPress={() => handleTakeDirectionChange(currentStepIndex + 1)}
-          >
-            <Text style={styles.turnActionText}>
-              🔄 Take Next Direction Change ({currentStepIndex + 1}/{steps.length - 1})
-            </Text>
-          </Pressable>
-        ) : null}
-
-        {/* Journey & Live Safety Status Card */}
-        <View style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <Text style={styles.cardTitle}>Live Route Safety</Text>
-            <View style={styles.safetyScoreBadge}>
-              <Text style={styles.safetyScoreText}>
-                {currentSafetyScore}/100 Score
+        {currentStep ? (
+          <View style={styles.turnCard}>
+            <View style={styles.maneuverIconBox}>
+              <Text style={styles.maneuverSymbol}>
+                {currentStep.maneuver.includes('right')
+                  ? '↱'
+                  : currentStep.maneuver.includes('left')
+                  ? '↰'
+                  : currentStep.maneuver === 'arrive'
+                  ? '⚑'
+                  : '↑'}
               </Text>
             </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.instructionText}>{currentStep.instruction}</Text>
+              <Text style={styles.roadDetail}>
+                {currentStep.roadName} · {formatDistance(currentStep.distanceMeters)}
+              </Text>
+              {steps[currentStepIndex + 1] ? (
+                <Text style={styles.nextTurnSubtext}>Next: {steps[currentStepIndex + 1].instruction}</Text>
+              ) : null}
+            </View>
           </View>
+        ) : null}
 
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Text style={styles.cardTitle}>Route safety</Text>
+            <View style={styles.safetyScoreBadge}>
+              <Text style={styles.safetyScoreText}>{scoreText}</Text>
+            </View>
+          </View>
+          <Text style={styles.routeDetail}>{getRiskLabel(route.safetyScore)}</Text>
+          {liveRisk ? (
+            <Text style={styles.routeDetail}>
+              Stretch ahead: {liveRisk.safetyScore}/100 ({getRiskLabel(liveRisk.safetyScore)})
+            </Text>
+          ) : monitoring === 'live' ? (
+            <Text style={styles.routeDetail}>Monitoring the road ahead…</Text>
+          ) : null}
+          <Text style={styles.routeDetail}>Route: {route.name}</Text>
+          <Text style={styles.routeDetail}>From: {session.originLabel}</Text>
+          <Text style={styles.routeDetail}>To: {session.destinationLabel}</Text>
           <Text style={styles.routeDetail}>
-            Route: {params.routeName || 'Route A · Main Corridor'}
+            {distanceLeft !== null
+              ? `${formatDistance(distanceLeft)} to destination (straight line)`
+              : `${formatDuration(route.durationSeconds)} · ${formatDistance(route.distanceMeters)}`}
           </Text>
-          <Text style={styles.routeDetail}>
-            From: {params.source || 'Starting Point'}
-          </Text>
-          <Text style={styles.routeDetail}>
-            To: {params.destination || 'Destination'}
-          </Text>
-          <Text style={styles.routeDetail}>
-            Remaining: {params.duration || '18 min'} (
-            {params.distance || '4.8 km'})
-          </Text>
+          {route.warnings?.map((warning) => (
+            <Text key={warning} style={extra.warningLine}>• {warning}</Text>
+          ))}
+          {dataKind?.kind === 'seed' ? (
+            <Text style={extra.dataNote}>
+              Scores use illustrative sample data, not official crime statistics.
+            </Text>
+          ) : null}
         </View>
 
-        {/* Historical Safety Data Section */}
         <View style={styles.card}>
-          <Pressable
-            style={styles.cardHeaderRow}
-            onPress={() => setShowHistory(!showHistory)}
-          >
+          <Pressable style={styles.cardHeaderRow} onPress={() => setShowHistory(!showHistory)}>
             <Text style={styles.cardTitle}>
-              🛡️ Historical Road Safety & Feedback ({historicalIncidents.length + recentFeedbacks.length})
+              🛡️ Safety data nearby ({historicalIncidents.length + recentFeedbacks.length})
             </Text>
             <Text style={styles.toggleText}>{showHistory ? '▲' : '▼'}</Text>
           </Pressable>
 
           {showHistory && (
             <View style={{ marginTop: 10, gap: 8 }}>
-              <Text style={styles.historySubheading}>
-                Historical Incidents in this zone:
-              </Text>
+              <Text style={styles.historySubheading}>Recorded incidents:</Text>
+              {historicalIncidents.length === 0 ? <Text style={styles.historyText}>None loaded.</Text> : null}
               {historicalIncidents.map((inc, i) => (
                 <View key={inc._id || i} style={styles.historyRow}>
-                  <Text style={styles.historyBadgeTag}>
-                    {inc.category.replace('_', ' ').toUpperCase()}
-                  </Text>
-                  <Text style={styles.historyText}>
-                    {(inc as any).city ? `${(inc as any).city}: ` : ''}{inc.description}
-                  </Text>
+                  <Text style={styles.historyBadgeTag}>{inc.category.replace(/_/g, ' ').toUpperCase()}</Text>
+                  <Text style={styles.historyText}>{inc.description}</Text>
                 </View>
               ))}
 
-              <Text style={[styles.historySubheading, { marginTop: 8 }]}>
-                Community Turn Feedback:
-              </Text>
+              <Text style={[styles.historySubheading, { marginTop: 8 }]}>Community feedback:</Text>
+              {recentFeedbacks.length === 0 ? <Text style={styles.historyText}>No community feedback yet.</Text> : null}
               {recentFeedbacks.map((fb, i) => (
                 <View key={fb._id || i} style={styles.feedbackRow}>
                   <Text style={styles.feedbackTitle}>
                     {fb.roadName} — {fb.safetyScore}/5 ★ ({fb.lighting})
                   </Text>
-                  <Text style={styles.feedbackText}>
-                    "{fb.comment || 'Safe and well illuminated.'}"
-                  </Text>
+                  {fb.comment ? <Text style={styles.feedbackText}>"{fb.comment}"</Text> : null}
                 </View>
               ))}
             </View>
           )}
         </View>
+
+        {isActive && (
+          <View style={extra.actionRow}>
+            <Pressable style={extra.sosButton} onPress={() => confirmAndSendSos(journeyId)}>
+              <Text style={extra.sosText}>🆘 SOS</Text>
+            </Pressable>
+            <Pressable style={extra.demoButton} onPress={() => setDemo((d) => !d)}>
+              <Text style={extra.demoText}>{demo ? '■ Stop demo' : '▶ Demo drive'}</Text>
+            </Pressable>
+            {demo ? (
+              <Pressable
+                style={extra.demoButton}
+                onPress={() => {
+                  driftTicksRef.current = 5;
+                }}
+              >
+                <Text style={extra.demoText}>↯ Drift off route</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        )}
 
         {isActive && (
           <Pressable style={styles.endButton} onPress={handleEndJourney}>
@@ -1087,4 +1252,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
+});
+
+const extra = StyleSheet.create({
+  emptyWrap: { flex: 1, padding: 24, justifyContent: 'center' },
+  emptyText: { color: '#70817B', fontSize: 14, marginVertical: 14 },
+  alertCard: { backgroundColor: '#FFF7E8', borderRadius: 16, borderWidth: 1, borderColor: '#F0D9A8', padding: 16, marginBottom: 14 },
+  alertTitle: { color: '#7A4B00', fontSize: 15, fontWeight: '900' },
+  alertBody: { color: '#7A5B20', fontSize: 12, lineHeight: 18, marginTop: 6, marginBottom: 10 },
+  altRow: { backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#E8DCC0', padding: 12, marginBottom: 8 },
+  altRowSelected: { borderColor: '#087F6B', borderWidth: 2 },
+  altName: { color: '#183D34', fontSize: 13, fontWeight: '800' },
+  altMeta: { color: '#70817B', fontSize: 12, marginTop: 3 },
+  alertActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  alertKeep: { flex: 1, borderRadius: 12, borderWidth: 1, borderColor: '#C9B98F', padding: 12, alignItems: 'center' },
+  alertKeepText: { color: '#7A4B00', fontWeight: '800', fontSize: 13 },
+  alertSwitch: { flex: 1, borderRadius: 12, backgroundColor: '#087F6B', padding: 12, alignItems: 'center' },
+  alertSwitchText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
+  warnBanner: { backgroundColor: '#FFF0EF', borderRadius: 12, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#F0D9D7' },
+  warnText: { color: '#812E2D', fontSize: 12, lineHeight: 18 },
+  warningLine: { color: '#865D5A', fontSize: 12, lineHeight: 18, marginTop: 4 },
+  dataNote: { color: '#82918A', fontSize: 11, lineHeight: 16, marginTop: 8, fontStyle: 'italic' },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 },
+  sosButton: { backgroundColor: '#C83E42', borderRadius: 12, paddingVertical: 14, paddingHorizontal: 22 },
+  sosText: { color: '#FFFFFF', fontWeight: '900', fontSize: 14 },
+  demoButton: { backgroundColor: '#EAF2EF', borderRadius: 12, paddingVertical: 14, paddingHorizontal: 16, borderWidth: 1, borderColor: '#CFE0D9' },
+  demoText: { color: '#183D34', fontWeight: '800', fontSize: 13 },
 });

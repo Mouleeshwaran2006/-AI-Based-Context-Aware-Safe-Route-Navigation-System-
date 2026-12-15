@@ -15,52 +15,7 @@ import { useRouter } from 'expo-router';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import BottomNavigation from '../components/common/BottomNavigation';
 import { auth } from '../services/auth';
-
-type RouteMode = 'safest' | 'all';
-
-type RouteOption = {
-  id: string;
-  name: string;
-  description: string;
-  duration: string;
-  distance: string;
-  score: number;
-  color: string;
-  label: string;
-};
-
-const DEMO_ROUTES: RouteOption[] = [
-  {
-    id: 'route-1',
-    name: 'Route A',
-    description: 'Main roads · Better assessed safety',
-    duration: '24 min',
-    distance: '5.2 km',
-    score: 88,
-    color: '#16865D',
-    label: 'Lower assessed risk',
-  },
-  {
-    id: 'route-2',
-    name: 'Route B',
-    description: 'Commercial area · Moderate assessment',
-    duration: '20 min',
-    distance: '4.6 km',
-    score: 65,
-    color: '#D59A19',
-    label: 'Moderate assessed risk',
-  },
-  {
-    id: 'route-3',
-    name: 'Route C',
-    description: 'Shorter route · Higher assessed risk',
-    duration: '17 min',
-    distance: '3.9 km',
-    score: 43,
-    color: '#D86B32',
-    label: 'Elevated assessed risk',
-  },
-];
+import { confirmAndSendSos } from '../services/sos';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -68,19 +23,10 @@ export default function HomeScreen() {
 
   const [source, setSource] = useState('');
   const [destination, setDestination] = useState('');
-  const [routeMode, setRouteMode] = useState<RouteMode>('safest');
-  const [routesVisible, setRoutesVisible] = useState(false);
-  const [selectedRoute, setSelectedRoute] = useState('route-1');
-  const [journeyStarted, setJourneyStarted] = useState(false);
 
   useEffect(() => {
     return onAuthStateChanged(auth, setCurrentUser);
   }, []);
-
-  const displayedRoutes =
-    routeMode === 'safest'
-      ? [DEMO_ROUTES[0]]
-      : DEMO_ROUTES;
 
   const handleFindRoutes = () => {
     Keyboard.dismiss();
@@ -101,49 +47,10 @@ export default function HomeScreen() {
       return;
     }
 
-    setRoutesVisible(true);
-    setJourneyStarted(false);
-
-    if (routeMode === 'safest') {
-      setSelectedRoute('route-1');
-    }
-  };
-
-  const handleSelectRoute = (route: RouteOption) => {
-    setSelectedRoute(route.id);
-
-    Alert.alert(
-      'Route selected',
-      `${route.name} selected.\n\nSafety score: ${route.score}/100\nEstimated travel time: ${route.duration}\n\nThese are demonstration values, not live predictions.`,
-    );
-  };
-
-  const handleStartJourney = () => {
-    const route = DEMO_ROUTES.find(
-      (item) => item.id === selectedRoute,
-    ) || DEMO_ROUTES[0];
-
     router.push({
-      pathname: '/journey',
-      params: {
-        routeName: route.name,
-        source: source || 'Starting Point',
-        destination: destination || 'Destination',
-        duration: route.duration,
-        distance: route.distance,
-        safetyScore: route.score.toString(),
-        riskLevel: route.score >= 80 ? 'LOWER' : 'MODERATE',
-        routeId: route.id,
-      },
+      pathname: '/map',
+      params: { from: source.trim(), to: destination.trim(), auto: '1' },
     });
-  };
-
-  const handleSOS = () => {
-    Alert.alert(
-      'Emergency SOS',
-      'The SOS service has not been connected to the backend yet. No emergency alert or location has been sent.\n\nDo not rely on this demonstration button during an emergency.',
-      [{ text: 'OK' }],
-    );
   };
 
   return (
@@ -247,69 +154,6 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          {/* Route selection mode */}
-          <Text style={styles.modeTitle}>Choose your route preference</Text>
-
-          <View style={styles.modeContainer}>
-            <Pressable
-              style={[
-                styles.modeButton,
-                routeMode === 'safest' && styles.modeButtonActive,
-              ]}
-              onPress={() => {
-                setRouteMode('safest');
-                setRoutesVisible(false);
-              }}
-            >
-              <Text
-                style={[
-                  styles.modeButtonTitle,
-                  routeMode === 'safest' && styles.modeTextActive,
-                ]}
-              >
-                Safest route
-              </Text>
-
-              <Text
-                style={[
-                  styles.modeButtonSubtitle,
-                  routeMode === 'safest' && styles.modeTextActive,
-                ]}
-              >
-                Prioritize safety
-              </Text>
-            </Pressable>
-
-            <Pressable
-              style={[
-                styles.modeButton,
-                routeMode === 'all' && styles.modeButtonActive,
-              ]}
-              onPress={() => {
-                setRouteMode('all');
-                setRoutesVisible(false);
-              }}
-            >
-              <Text
-                style={[
-                  styles.modeButtonTitle,
-                  routeMode === 'all' && styles.modeTextActive,
-                ]}
-              >
-                Show all routes
-              </Text>
-
-              <Text
-                style={[
-                  styles.modeButtonSubtitle,
-                  routeMode === 'all' && styles.modeTextActive,
-                ]}
-              >
-                Compare alternatives
-              </Text>
-            </Pressable>
-          </View>
-
           <Pressable
             style={({ pressed }) => [
               styles.primaryButton,
@@ -318,137 +162,12 @@ export default function HomeScreen() {
             onPress={handleFindRoutes}
           >
             <Text style={styles.primaryButtonText}>
-              Find routes
+              Find safe routes
             </Text>
             <Text style={styles.primaryButtonArrow}>→</Text>
           </Pressable>
         </View>
 
-        {/* Route results */}
-        {routesVisible && (
-          <View style={styles.resultsSection}>
-            <View style={styles.resultsHeader}>
-              <View>
-                <Text style={styles.sectionTitle}>Route alternatives</Text>
-                <Text style={styles.resultsSubtitle}>
-                  {source.trim()} → {destination.trim()}
-                </Text>
-              </View>
-
-              <View style={styles.demoBadge}>
-                <Text style={styles.demoBadgeText}>DEMO</Text>
-              </View>
-            </View>
-
-            {displayedRoutes.map((route) => {
-              const isSelected = selectedRoute === route.id;
-
-              return (
-                <Pressable
-                  key={route.id}
-                  style={[
-                    styles.routeCard,
-                    isSelected && styles.routeCardSelected,
-                  ]}
-                  onPress={() => handleSelectRoute(route)}
-                >
-                  <View
-                    style={[
-                      styles.routeColorBar,
-                      { backgroundColor: route.color },
-                    ]}
-                  />
-
-                  <View style={styles.routeContent}>
-                    <View style={styles.routeTopRow}>
-                      <View style={styles.routeNameContainer}>
-                        <Text style={styles.routeName}>
-                          {route.name}
-                        </Text>
-
-                        <Text style={styles.routeDescription}>
-                          {route.description}
-                        </Text>
-                      </View>
-
-                      <View
-                        style={[
-                          styles.scoreCircle,
-                          { borderColor: route.color },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.scoreNumber,
-                            { color: route.color },
-                          ]}
-                        >
-                          {route.score}
-                        </Text>
-
-                        <Text style={styles.scoreOutOf}>/100</Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.routeMetrics}>
-                      <Text style={styles.routeMetric}>
-                        {route.duration}
-                      </Text>
-
-                      <View style={styles.metricDot} />
-
-                      <Text style={styles.routeMetric}>
-                        {route.distance}
-                      </Text>
-                    </View>
-
-                    <View style={styles.routeBottomRow}>
-                      <Text
-                        style={[
-                          styles.riskLabel,
-                          { color: route.color },
-                        ]}
-                      >
-                        {route.label}
-                      </Text>
-
-                      <Text style={styles.selectLabel}>
-                        {isSelected ? 'Selected ✓' : 'Select route →'}
-                      </Text>
-                    </View>
-                  </View>
-                </Pressable>
-              );
-            })}
-
-            <Pressable
-              style={styles.startJourneyButton}
-              onPress={handleStartJourney}
-            >
-              <Text style={styles.startJourneyButtonText}>
-                {journeyStarted ? 'Preview again' : 'Preview journey'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              style={[
-                styles.startJourneyButton,
-                { backgroundColor: '#183D34', marginTop: 10 },
-              ]}
-              onPress={() => router.push('/map' as never)}
-            >
-              <Text style={styles.startJourneyButtonText}>
-                View on Map →
-              </Text>
-            </Pressable>
-
-            <Text style={styles.disclaimer}>
-              Demonstration only: route scores, distances, travel times,
-              and risk labels are sample data. They are not generated from
-              live incidents, actual road conditions, or the AI model.
-            </Text>
-          </View>
-        )}
 
         {/* Safety monitoring information */}
         <View style={styles.monitoringCard}>
@@ -491,7 +210,7 @@ export default function HomeScreen() {
               styles.sosButton,
               pressed && styles.buttonPressed,
             ]}
-            onPress={handleSOS}
+            onPress={() => confirmAndSendSos()}
           >
             <Text style={styles.sosButtonText}>SOS</Text>
           </Pressable>

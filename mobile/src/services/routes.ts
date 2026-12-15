@@ -1,10 +1,13 @@
 import api from './api';
 import type {
+  AiStatus,
   Coordinate,
   HistoricalIncident,
   JourneyRequest,
   RoadSafetyFeedback,
   RouteOption,
+  RoutePlan,
+  IncidentCategory,
 } from '../types/route';
 
 type GeocodeResponse = {
@@ -18,7 +21,7 @@ type RouteResponse = {
   routes: Array<RouteOption & { encodedPolyline?: string }>;
   recommendedRouteId?: string;
   aiExplanation?: string;
-  stateJurisdiction?: string;
+  aiStatus?: AiStatus;
 };
 
 type FeedbackResponse = {
@@ -98,10 +101,27 @@ export async function searchDestination(
   return response.data;
 }
 
+export function withCoordinates(
+  routes: RouteResponse['routes'],
+  recommendedRouteId?: string | null,
+): RouteOption[] {
+  return routes.map((route) => {
+    let coordinates = route.coordinates;
+    if (!coordinates || coordinates.length < 2) {
+      coordinates = route.encodedPolyline ? decodePolyline(route.encodedPolyline) : [];
+    }
+    return {
+      ...route,
+      coordinates,
+      isRecommended: route.id === recommendedRouteId,
+    };
+  });
+}
+
 export async function calculateRoutes(
   request: JourneyRequest,
   token?: string,
-): Promise<RouteOption[] & { aiExplanation?: string; recommendedRouteId?: string }> {
+): Promise<RoutePlan> {
   const headers: Record<string, string> = {};
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -112,29 +132,18 @@ export async function calculateRoutes(
     {
       source: request.origin,
       destination: request.destination,
-      travelMode: 'DRIVE',
+      ...(request.departureTime ? { departureTime: request.departureTime } : {}),
     },
     { headers },
   );
 
-  const mapped = response.data.routes.map((route) => {
-    let coordinates = route.coordinates;
-    if (!coordinates || coordinates.length < 2) {
-      coordinates = route.encodedPolyline ? decodePolyline(route.encodedPolyline) : [];
-    }
-    return {
-      ...route,
-      coordinates,
-      isRecommended: route.id === response.data.recommendedRouteId,
-    };
-  });
-
-  Object.assign(mapped, {
-    recommendedRouteId: response.data.recommendedRouteId,
-    aiExplanation: response.data.aiExplanation,
-  });
-
-  return mapped as any;
+  const recommended = response.data.recommendedRouteId ?? null;
+  return {
+    routes: withCoordinates(response.data.routes, recommended),
+    recommendedRouteId: recommended,
+    aiExplanation: response.data.aiExplanation ?? null,
+    aiStatus: response.data.aiStatus ?? null,
+  };
 }
 
 /**
@@ -205,5 +214,29 @@ export async function getJourneyHistory(token?: string) {
     headers.Authorization = `Bearer ${token}`;
   }
   const response = await api.get('/journeys/history', { headers });
+  return response.data;
+}
+
+export async function updateJourney(
+  journeyId: string,
+  changes: Record<string, unknown>,
+) {
+  const response = await api.patch(`/journeys/${journeyId}`, changes);
+  return response.data;
+}
+
+/**
+ * Report an unsafe place. Reports start as PENDING and only affect safety scores
+ * after a reviewer verifies them.
+ */
+export async function submitIncidentReport(report: {
+  category: IncidentCategory;
+  description?: string;
+  location: Coordinate;
+}) {
+  const response = await api.post<{ success: boolean; message: string }>(
+    '/incidents',
+    report,
+  );
   return response.data;
 }

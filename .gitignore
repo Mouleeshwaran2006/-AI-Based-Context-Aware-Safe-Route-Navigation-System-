@@ -73,7 +73,7 @@ android/.idea/
 ios/Pods/
 ios/build/
 *.xcworkspace
-*.xcuserdatad
+xcuserdata/
 
 # ================================
 # IDE
@@ -90,4 +90,4 @@ Thumbs.db
 # ================================
 # Temporary / Scratch directories
 # ================================
-mobile-temp/
+# mobile-temp/ (old scratch folder name; mobile/ is the real app)

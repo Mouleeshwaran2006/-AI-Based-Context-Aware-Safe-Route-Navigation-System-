@@ -1,90 +1,59 @@
 const express = require("express");
 const { requireAuth } = require("../middleware/auth.middleware");
+const { validate } = require("../middleware/validate.middleware");
+const { authSync, deviceToken } = require("../validation/schemas");
 const User = require("../models/User");
+const asyncHandler = require("../utils/asyncHandler");
 
 const router = express.Router();
 
-/**
- * GET /api/auth/me
- * Returns the authenticated user's profile.
- */
-router.get("/me", requireAuth, (req, res) => {
-  res.json({
-    success: true,
-    user: {
-      id: req.user._id,
-      firebaseUid: req.user.firebaseUid,
-      displayName: req.user.displayName,
-      name: req.user.displayName,
-      email: req.user.email,
-      phoneNumber: req.user.phoneNumber,
-      phone: req.user.phoneNumber,
-      role: req.user.role,
-      createdAt: req.user.createdAt,
-      updatedAt: req.user.updatedAt,
-    },
-  });
+const publicUser = (u) => ({
+  id: u._id,
+  firebaseUid: u.firebaseUid,
+  displayName: u.displayName,
+  name: u.displayName,
+  email: u.email,
+  phoneNumber: u.phoneNumber,
+  phone: u.phoneNumber,
+  role: u.role,
+  createdAt: u.createdAt,
+  updatedAt: u.updatedAt,
 });
 
-/**
- * POST /api/auth/sync
- * Synchronizes Firebase authentication state with MongoDB.
- * Reads UID and email strictly from the verified Firebase token.
- * Updates or creates the user profile via an upsert.
- */
-router.post("/sync", requireAuth, async (req, res, next) => {
-  try {
-    const { name, displayName, phone, phoneNumber } = req.body || {};
+router.get("/me", requireAuth, (req, res) => res.json({ success: true, user: publicUser(req.user) }));
+
+// Creates/updates the profile from the VERIFIED token (uid and email are never taken from the body)
+router.post(
+  "/sync",
+  requireAuth,
+  validate(authSync),
+  asyncHandler(async (req, res) => {
+    const { name, displayName, phone, phoneNumber } = req.body;
+    const set = {};
+    if (req.firebaseUser.email) set.email = req.firebaseUser.email;
     const finalName = name || displayName || req.firebaseUser.name;
+    if (finalName) set.displayName = finalName;
     const finalPhone = phone || phoneNumber;
-
-    const updateFields = {
-      email: req.firebaseUser.email || undefined,
-    };
-
-    if (finalName !== undefined) {
-      updateFields.displayName = finalName;
-    }
-    if (finalPhone !== undefined) {
-      updateFields.phoneNumber = finalPhone;
-    }
+    if (finalPhone) set.phoneNumber = finalPhone;
 
     const user = await User.findOneAndUpdate(
       { firebaseUid: req.firebaseUser.uid },
-      {
-        $set: updateFields,
-        $setOnInsert: {
-          firebaseUid: req.firebaseUser.uid,
-          role: "user",
-        },
-      },
-      {
-        returnDocument: "after",
-        upsert: true,
-        setDefaultsOnInsert: true,
-        runValidators: true,
-      }
+      { $set: set },
+      { returnDocument: "after", runValidators: true },
     );
+    res.json({ success: true, message: "User profile synchronized successfully.", user: publicUser(user) });
+  }),
+);
 
-    res.status(200).json({
-      success: true,
-      message: "User profile synchronized successfully.",
-      user: {
-        id: user._id,
-        firebaseUid: user.firebaseUid,
-        displayName: user.displayName,
-        name: user.displayName,
-        email: user.email,
-        phoneNumber: user.phoneNumber,
-        phone: user.phoneNumber,
-        role: user.role,
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+// The app registers its FCM device token here so contacts who also use the app can be pushed on SOS
+router.put(
+  "/device-token",
+  requireAuth,
+  validate(deviceToken),
+  asyncHandler(async (req, res) => {
+    await User.updateOne({ _id: req.user._id }, { $set: { fcmToken: req.body.token } });
+    res.json({ success: true });
+  }),
+);
 
 module.exports = router;

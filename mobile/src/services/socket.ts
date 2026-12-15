@@ -1,4 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
+import { auth } from './auth';
 
 const socketURL =
   process.env.EXPO_PUBLIC_API_URL?.replace(/\/api\/?$/, '') ||
@@ -6,15 +7,32 @@ const socketURL =
 
 let socket: Socket | null = null;
 
-export function connectSocket(accessToken?: string): Socket {
-  if (socket?.connected) {
+/**
+ * One shared, authenticated connection. The token is fetched fresh on every (re)connect,
+ * so an expired token never leaves the app stuck.
+ */
+export function connectSocket(): Socket {
+  if (socket) {
+    if (!socket.connected) socket.connect();
     return socket;
   }
 
   socket = io(socketURL, {
     autoConnect: true,
     transports: ['websocket'],
-    auth: accessToken ? { token: accessToken } : {},
+    reconnection: true,
+    reconnectionDelayMax: 5000,
+    auth: (callback) => {
+      const user = auth.currentUser;
+      if (!user) {
+        callback({});
+        return;
+      }
+      user
+        .getIdToken()
+        .then((token) => callback({ token }))
+        .catch(() => callback({}));
+    },
   });
 
   return socket;

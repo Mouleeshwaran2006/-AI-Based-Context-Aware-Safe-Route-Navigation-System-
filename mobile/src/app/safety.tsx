@@ -1,15 +1,31 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  Alert,
   Linking,
   Pressable,
   SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 
 import BottomNavigation from '../components/common/BottomNavigation';
+import { auth } from '../services/auth';
+import { requestCurrentLocation } from '../services/location';
+import { submitIncidentReport } from '../services/routes';
+import { confirmAndSendSos } from '../services/sos';
+import type { IncidentCategory } from '../types/route';
+
+const REPORT_CATEGORIES: Array<{ value: IncidentCategory; label: string }> = [
+  { value: 'harassment', label: 'Harassment' },
+  { value: 'poor_lighting', label: 'Poor lighting' },
+  { value: 'unsafe_area', label: 'Unsafe area' },
+  { value: 'suspicious_activity', label: 'Suspicious activity' },
+  { value: 'other', label: 'Other' },
+];
 
 const safetyItems = [
   {
@@ -20,7 +36,7 @@ const safetyItems = [
   {
     title: 'Share your journey',
     description:
-      'When journey-sharing is implemented, use it to let a trusted contact know your intended route and expected arrival.',
+      'Add emergency contacts in your Profile. If you press SOS, they receive your location by SMS.',
   },
   {
     title: 'Review safety assessments',
@@ -35,8 +51,38 @@ const safetyItems = [
 ];
 
 export default function SafetyScreen() {
+  const router = useRouter();
+  const [category, setCategory] = useState<IncidentCategory>('harassment');
+  const [description, setDescription] = useState('');
+  const [reporting, setReporting] = useState(false);
+
   const openEmergencyDialer = async () => {
     await Linking.openURL('tel:112');
+  };
+
+  const handleReport = async () => {
+    if (!auth.currentUser) {
+      Alert.alert('Sign in to report', 'Reports need an account so we can prevent spam.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign in', onPress: () => router.push('/login' as never) },
+      ]);
+      return;
+    }
+    setReporting(true);
+    try {
+      const location = await requestCurrentLocation();
+      const result = await submitIncidentReport({
+        category,
+        description: description.trim() || undefined,
+        location,
+      });
+      setDescription('');
+      Alert.alert('Report received', result.message);
+    } catch (error) {
+      Alert.alert('Report not sent', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setReporting(false);
+    }
   };
 
   return (
@@ -62,6 +108,45 @@ export default function SafetyScreen() {
           </View>
         ))}
 
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Report an unsafe place</Text>
+          <Text style={styles.cardDescription}>
+            Reports use your current location. They are reviewed before they can change any safety
+            score, so they never count as confirmed crime on their own.
+          </Text>
+          <View style={styles.chipRow}>
+            {REPORT_CATEGORIES.map((item) => (
+              <Pressable
+                key={item.value}
+                onPress={() => setCategory(item.value)}
+                style={[styles.chip, category === item.value && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, category === item.value && styles.chipTextActive]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextInput
+            style={styles.reportInput}
+            placeholder="What did you notice? (optional)"
+            placeholderTextColor="#82918A"
+            value={description}
+            onChangeText={setDescription}
+            maxLength={500}
+            multiline
+          />
+          <Pressable
+            style={[styles.reportButton, reporting && { opacity: 0.6 }]}
+            onPress={handleReport}
+            disabled={reporting}
+          >
+            <Text style={styles.reportButtonText}>
+              {reporting ? 'Sending…' : 'Report at my location'}
+            </Text>
+          </Pressable>
+        </View>
+
         <View style={styles.emergencyCard}>
           <Text style={styles.emergencyTitle}>
             Emergency assistance
@@ -72,8 +157,12 @@ export default function SafetyScreen() {
             Use the official emergency service directly when necessary.
           </Text>
 
+          <Pressable style={styles.emergencyButton} onPress={() => confirmAndSendSos()}>
+            <Text style={styles.emergencyButtonText}>Send SOS to my contacts</Text>
+          </Pressable>
+
           <Pressable
-            style={styles.emergencyButton}
+            style={[styles.emergencyButton, { backgroundColor: '#812E2D', marginTop: 10 }]}
             onPress={openEmergencyDialer}
           >
             <Text style={styles.emergencyButtonText}>
@@ -83,9 +172,9 @@ export default function SafetyScreen() {
         </View>
 
         <Text style={styles.disclaimer}>
-          This screen provides general safety guidance. It does not dispatch
-          police, send an SOS alert, or transmit your location to emergency
-          services.
+          SOS opens a text message to your emergency contacts with your location; you must
+          press send. It does not contact the police. In immediate danger, call 112. Safety
+          scores are estimates, not guarantees.
         </Text>
       </ScrollView>
 
@@ -173,6 +262,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  chip: { borderRadius: 18, borderWidth: 1, borderColor: '#CFE0D9', paddingVertical: 8, paddingHorizontal: 12, backgroundColor: '#F5F8F7' },
+  chipActive: { backgroundColor: '#087F6B', borderColor: '#087F6B' },
+  chipText: { color: '#183D34', fontSize: 12, fontWeight: '700' },
+  chipTextActive: { color: '#FFFFFF' },
+  reportInput: { marginTop: 12, minHeight: 64, borderRadius: 12, borderWidth: 1, borderColor: '#E0E9E5', padding: 12, color: '#183D34', fontSize: 13, textAlignVertical: 'top' },
+  reportButton: { marginTop: 12, backgroundColor: '#183D34', borderRadius: 12, padding: 14, alignItems: 'center' },
+  reportButtonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
   disclaimer: {
     color: '#82918A',
     fontSize: 11,

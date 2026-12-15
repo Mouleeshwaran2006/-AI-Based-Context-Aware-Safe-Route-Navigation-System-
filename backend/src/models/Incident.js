@@ -5,7 +5,8 @@ const incidentSchema = new mongoose.Schema(
     reportedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: false,
+      required: true,
+      index: true,
     },
     category: {
       type: String,
@@ -50,9 +51,13 @@ const incidentSchema = new mongoose.Schema(
     ],
     verificationStatus: {
       type: String,
-      enum: ["pending", "verified", "rejected"],
+      // PENDING -> UNDER_REVIEW -> VERIFIED / REJECTED. Only VERIFIED reports influence safety scores.
+      enum: ["pending", "under_review", "verified", "rejected"],
       default: "pending",
+      index: true,
     },
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    reviewedAt: Date,
     status: {
       type: String,
       enum: ["active", "resolved"],

@@ -5,7 +5,7 @@ An AI-based mobile application designed to provide safety-oriented route navigat
 ## Demo status
 
 This project is a demo/prototype suitable for presentations and functional
-walkthroughs. Google Maps can provide driving routes, but safety scoring is not
+walkthroughs. OpenStreetMap-based routing (OSRM) provides driving routes, but safety scoring is not
 integrated, and live safety monitoring and emergency alerts are not configured.
 Do not rely on it for real-world safety decisions.
 
@@ -55,7 +55,7 @@ The repository is structured into 3 independent branches to allow 3 team members
 - React Native
 - TypeScript
 - React Navigation
-- Google Maps Platform / MapLibre
+- OpenStreetMap, OSRM, Nominatim, Leaflet (all free, no API key)
 
 ### Backend
 - Node.js
@@ -73,6 +73,6 @@ The repository is structured into 3 independent branches to allow 3 team members
 - NumPy & Pandas
 
 ### External Services
-- Google Maps Platform
+- OpenStreetMap, OSRM, Nominatim (free; no billing)
 - Firebase
 - MongoDB Atlas
