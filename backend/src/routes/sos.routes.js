@@ -1,15 +1,16 @@
 const express = require("express");
+const { requireAuth } = require("../middleware/auth.middleware");
+const { validate } = require("../middleware/validate.middleware");
+const { sosLimiter } = require("../middleware/rateLimit.middleware");
+const { sosCreate, sosUpdate, idParam } = require("../validation/schemas");
+const c = require("../controllers/sos.controller");
 
 const router = express.Router();
+router.use(requireAuth);
 
-// POST /api/sos — explicit 501 until real delivery is configured
-// WARNING: do not return 200 here — no alert is actually sent yet
-router.post("/", (req, res) => {
-  res.status(501).json({
-    success: false,
-    message:
-      "SOS delivery is not configured. No emergency alert was sent.",
-  });
-});
+router.post("/", sosLimiter, validate(sosCreate), c.createSOS);
+router.get("/", c.listSOS);
+router.get("/:id", validate(idParam, "params"), c.getSOS);
+router.patch("/:id", sosLimiter, validate(idParam, "params"), validate(sosUpdate), c.updateSOS);
 
 module.exports = router;

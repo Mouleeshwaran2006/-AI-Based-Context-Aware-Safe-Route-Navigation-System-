@@ -1,429 +1,258 @@
+/**
+ * Free map services, no API keys or billing:
+ *   - routing   : OSRM (OpenStreetMap data)         https://project-osrm.org
+ *   - geocoding : Nominatim (OpenStreetMap data)    https://nominatim.org
+ *
+ * IMPORTANT notes
+ *  - The public OSRM demo server and public Nominatim are for light, fair use (demos, student
+ *    projects). Nominatim requires an identifying User-Agent and at most 1 request/second;
+ *    this module enforces both and caches results. For real traffic, self-host OSRM/Nominatim
+ *    (Docker) and change OSRM_BASE_URL / NOMINATIM_BASE_URL - no code changes needed.
+ *  - The public OSRM demo only serves a car profile.
+ *  - If a provider fails we return an error. We NEVER invent routes: a made-up route in a
+ *    safety application is worse than no route.
+ */
+
 const environment = require("../config/environment");
 const ApiError = require("../utils/ApiError");
-const { calculateRouteSafety } = require("./safety.service");
+const { haversineMeters, validCoordinate } = require("../utils/geo");
+const { decodePolyline } = require("../utils/polyline");
 
-const GOOGLE_REQUEST_TIMEOUT_MS = 12_000;
-
-function encodeSignedNumber(num) {
-  let sgn_num = num < 0 ? ~(num << 1) : num << 1;
-  let encodeString = "";
-  while (sgn_num >= 0x20) {
-    encodeString += String.fromCharCode((0x20 | (sgn_num & 0x1f)) + 63);
-    sgn_num >>= 5;
+// ------------------------------------------------------------------ small helpers
+async function fetchJson(url, options = {}, { retries = 1 } = {}) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        ...options,
+        signal: AbortSignal.timeout(environment.mapsTimeoutMs),
+      });
+      if (response.status === 429 || response.status >= 500) {
+        lastError = new Error(`HTTP ${response.status}`);
+        await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+        continue;
+      }
+      let body = null;
+      try {
+        body = await response.json();
+      } catch {
+        body = null;
+      }
+      return { ok: response.ok, status: response.status, body };
+    } catch (error) {
+      lastError = error;
+    }
   }
-  encodeString += String.fromCharCode(sgn_num + 63);
-  return encodeString;
+  throw lastError || new Error("request failed");
 }
 
-function encodePolyline(points) {
-  let encoded = "";
-  let prevLat = 0;
-  let prevLng = 0;
-  for (const point of points) {
-    const lat = Math.round(point.latitude * 1e5);
-    const lng = Math.round(point.longitude * 1e5);
-    encoded += encodeSignedNumber(lat - prevLat);
-    encoded += encodeSignedNumber(lng - prevLng);
-    prevLat = lat;
-    prevLng = lng;
+// ------------------------------------------------------------------ geocoding (Nominatim)
+const geocodeCache = new Map(); // normalised query -> { value, expires }
+const GEOCODE_TTL_MS = 24 * 60 * 60 * 1000;
+const GEOCODE_CACHE_MAX = 500;
+
+let nextGeocodeSlot = 0;
+async function waitForGeocodeSlot() {
+  const now = Date.now();
+  const slot = Math.max(now, nextGeocodeSlot);
+  nextGeocodeSlot = slot + environment.geocoderMinIntervalMs;
+  if (slot > now) {
+    await new Promise((resolve) => setTimeout(resolve, slot - now));
   }
-  return encoded;
 }
 
-function decodePolyline(encoded) {
-  const coordinates = [];
-  let index = 0;
-  let latitude = 0;
-  let longitude = 0;
+async function geocodeAddress(address) {
+  const key = address.trim().toLowerCase().replace(/\s+/g, " ");
+  const cached = geocodeCache.get(key);
+  if (cached && cached.expires > Date.now()) {
+    return cached.value;
+  }
 
+  const url = new URL(`${environment.nominatimBaseUrl}/search`);
+  url.searchParams.set("q", address);
+  url.searchParams.set("format", "jsonv2");
+  url.searchParams.set("limit", "1");
+  url.searchParams.set("addressdetails", "0");
+  if (environment.geocoderCountryCodes) {
+    url.searchParams.set("countrycodes", environment.geocoderCountryCodes);
+  }
+  // Prefer (not force) results inside Tamil Nadu: west,north,east,south
+  url.searchParams.set("viewbox", "76.1,13.7,80.5,7.9");
+  if (environment.geocoderContactEmail) {
+    url.searchParams.set("email", environment.geocoderContactEmail);
+  }
+
+  await waitForGeocodeSlot();
+
+  let result;
   try {
-    while (index < encoded.length) {
-      let result = 0;
-      let shift = 0;
-      let byte;
-      do {
-        if (index >= encoded.length) return coordinates;
-        byte = encoded.charCodeAt(index++) - 63;
-        result |= (byte & 0x1f) << shift;
-        shift += 5;
-      } while (byte >= 0x20);
-
-      latitude += result & 1 ? ~(result >> 1) : result >> 1;
-
-      result = 0;
-      shift = 0;
-      do {
-        if (index >= encoded.length) return coordinates;
-        byte = encoded.charCodeAt(index++) - 63;
-        result |= (byte & 0x1f) << shift;
-        shift += 5;
-      } while (byte >= 0x20);
-
-      longitude += result & 1 ? ~(result >> 1) : result >> 1;
-
-      coordinates.push({
-        latitude: latitude / 1e5,
-        longitude: longitude / 1e5,
-      });
-    }
+    result = await fetchJson(url, {
+      headers: { "User-Agent": environment.geocoderUserAgent, Accept: "application/json" },
+    });
   } catch {
-    return [];
+    throw new ApiError(502, "The address search service is temporarily unavailable. Please try again.");
   }
 
-  return coordinates;
+  if (!result.ok || !Array.isArray(result.body)) {
+    throw new ApiError(502, "The address search service returned an unexpected response.");
+  }
+  if (result.body.length === 0) {
+    throw new ApiError(404, "No matching destination was found. Try adding the area or city name.");
+  }
+
+  const hit = result.body[0];
+  const latitude = Number(hit.lat);
+  const longitude = Number(hit.lon);
+  if (!validCoordinate({ latitude, longitude })) {
+    throw new ApiError(502, "The address search service returned invalid coordinates.");
+  }
+
+  const value = {
+    formattedAddress: hit.display_name,
+    coordinate: { latitude, longitude },
+  };
+  if (geocodeCache.size >= GEOCODE_CACHE_MAX) {
+    geocodeCache.delete(geocodeCache.keys().next().value);
+  }
+  geocodeCache.set(key, { value, expires: Date.now() + GEOCODE_TTL_MS });
+  return value;
 }
 
-function generateFallbackRoutes(source, destination) {
-  const dLat = destination.latitude - source.latitude;
-  const dLng = destination.longitude - source.longitude;
-  const approxDistKm = Math.hypot(dLat * 111, dLng * 111);
-  const distanceMeters = Math.max(800, Math.round(approxDistKm * 1000));
-  const baseDurationSeconds = Math.max(180, Math.round((distanceMeters / 35000) * 3600));
+// ------------------------------------------------------------------ routing (OSRM)
+const MODIFIER_TO_MANEUVER = {
+  left: "turn-left",
+  "sharp left": "turn-sharp-left",
+  "slight left": "turn-slight-left",
+  right: "turn-right",
+  "sharp right": "turn-sharp-right",
+  "slight right": "turn-slight-right",
+  straight: "straight",
+  uturn: "uturn",
+};
 
-  const routeVariations = [
-    {
-      id: "route-1",
-      name: "Route A",
-      curve: 0.15,
-      distFactor: 1.05,
-      timeFactor: 1.0,
-      safetyBonus: 10,
-      thoroughfare: "Grand Southern Trunk Rd",
-      turns: [
-        "Head northeast on Main Arterial",
-        "Turn right onto Grand Southern Trunk Rd",
-        "Turn left onto Anna Salai",
-        "Arrive safely at destination",
-      ],
-    },
-    {
-      id: "route-2",
-      name: "Route B",
-      curve: -0.22,
-      distFactor: 1.15,
-      timeFactor: 1.1,
-      safetyBonus: 0,
-      thoroughfare: "Mount-Poonamallee High Rd",
-      turns: [
-        "Head east from origin",
-        "Turn right onto High Rd",
-        "Turn left onto Gandhi Mandapam Rd",
-        "Arrive at destination",
-      ],
-    },
-    {
-      id: "route-3",
-      name: "Route C",
-      curve: 0.0,
-      distFactor: 0.98,
-      timeFactor: 0.92,
-      safetyBonus: -15,
-      thoroughfare: "Inner Ring Road",
-      turns: [
-        "Head directly towards destination",
-        "Turn left onto Inner Ring Rd",
-        "Turn right onto Cross Cut Rd",
-        "Arrive at destination",
-      ],
-    },
-  ];
+function maneuverFor(step) {
+  const { type, modifier } = step.maneuver || {};
+  if (type === "depart") return "depart";
+  if (type === "arrive") return "arrive";
+  if (type === "roundabout" || type === "rotary" || type === "roundabout turn") return "roundabout";
+  if (type === "merge") return "merge";
+  if (type === "on ramp" || type === "off ramp") return "ramp";
+  return MODIFIER_TO_MANEUVER[modifier] || "straight";
+}
 
-  return routeVariations.map((variant) => {
-    const pointsCount = 12;
-    const coordinates = [];
+const COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+function compassFor(bearing) {
+  return Number.isFinite(bearing) ? COMPASS[Math.round((((bearing % 360) + 360) % 360) / 45) % 8] : "forward";
+}
 
-    for (let i = 0; i <= pointsCount; i++) {
-      const t = i / pointsCount;
-      const normalOffset = Math.sin(t * Math.PI) * variant.curve * 0.02;
-      const lat = source.latitude + dLat * t - dLng * normalOffset;
-      const lng = source.longitude + dLng * t + dLat * normalOffset;
-      coordinates.push({
-        latitude: Number(lat.toFixed(6)),
-        longitude: Number(lng.toFixed(6)),
-      });
-    }
+function instructionFor(step) {
+  const { type, modifier, exit, bearing_after: bearingAfter } = step.maneuver || {};
+  const road = step.name ? ` onto ${step.name}` : "";
+  const onRoad = step.name ? ` on ${step.name}` : "";
+  const dir = modifier ? modifier.replace("uturn", "U-turn") : "";
 
-    const steps = variant.turns.map((inst, sIdx) => {
-      const startIdx = Math.min(
-        coordinates.length - 1,
-        Math.floor((sIdx / variant.turns.length) * coordinates.length),
-      );
-      const endIdx = Math.min(
-        coordinates.length - 1,
-        Math.floor(((sIdx + 1) / variant.turns.length) * coordinates.length),
-      );
-      const isRight = inst.toLowerCase().includes("right");
-      const isLeft = inst.toLowerCase().includes("left");
-      const maneuver = isRight
-        ? "turn-right"
-        : isLeft
-        ? "turn-left"
-        : sIdx === 0
-        ? "depart"
-        : "straight";
+  switch (type) {
+    case "depart":
+      return `Head ${compassFor(bearingAfter)}${onRoad}`;
+    case "arrive":
+      return dir ? `Arrive at your destination, on the ${dir}` : "Arrive at your destination";
+    case "turn":
+    case "end of road":
+      return `Turn ${dir}${road}`;
+    case "new name":
+    case "continue":
+      return step.name ? `Continue${onRoad}` : "Continue straight";
+    case "merge":
+      return `Merge ${dir}${road}`.trim();
+    case "on ramp":
+      return `Take the ramp ${dir}${road}`.replace("  ", " ");
+    case "off ramp":
+      return `Take the exit ${dir}${road}`.replace("  ", " ");
+    case "fork":
+      return `Keep ${dir || "straight"} at the fork${road}`;
+    case "roundabout":
+    case "rotary":
+      return `At the roundabout, take exit ${exit || ""}${road}`.replace("exit ", exit ? "exit " : "the exit");
+    case "exit roundabout":
+    case "exit rotary":
+      return `Exit the roundabout${road}`;
+    default:
+      return dir ? `Go ${dir}${road}` : `Continue${onRoad}`;
+  }
+}
 
-      return {
-        instruction: inst,
-        maneuver,
-        roadName: sIdx === 1 ? variant.thoroughfare : `Sector ${sIdx + 1} Parkway`,
-        distanceMeters: Math.round(
-          (distanceMeters * variant.distFactor) / variant.turns.length,
-        ),
-        durationSeconds: Math.round(
-          (baseDurationSeconds * variant.timeFactor) / variant.turns.length,
-        ),
-        startLocation: coordinates[startIdx],
-        endLocation: coordinates[endIdx],
-      };
-    });
+function toLatLng(location) {
+  return Array.isArray(location) ? { latitude: location[1], longitude: location[0] } : null;
+}
 
-    const routeDistance = Math.round(distanceMeters * variant.distFactor);
-    const routeDuration = Math.round(baseDurationSeconds * variant.timeFactor);
-    const encodedPolyline = encodePolyline(coordinates);
-
+function buildSteps(osrmRoute) {
+  const raw = (osrmRoute.legs || []).flatMap((leg) => leg.steps || []);
+  const lastPoint = decodePolyline(osrmRoute.geometry).at(-1);
+  return raw.map((step, index) => {
+    const start = toLatLng(step.maneuver?.location) || lastPoint;
+    const nextStart = raw[index + 1] ? toLatLng(raw[index + 1].maneuver?.location) : null;
     return {
-      id: variant.id,
-      name: variant.name,
-      distanceMeters: routeDistance,
-      durationSeconds: routeDuration,
-      encodedPolyline,
-      coordinates,
-      steps,
-      safetyScore: Math.min(96, Math.max(35, 84 + variant.safetyBonus)),
-      riskLevel:
-        84 + variant.safetyBonus >= 80
-          ? "LOWER"
-          : 84 + variant.safetyBonus >= 60
-          ? "MODERATE"
-          : "ELEVATED",
+      instruction: instructionFor(step),
+      maneuver: maneuverFor(step),
+      roadName: step.name || "Unnamed road",
+      distanceMeters: Math.round(step.distance || 0),
+      durationSeconds: Math.round(step.duration || 0),
+      startLocation: start,
+      endLocation: nextStart || lastPoint || start,
     };
   });
 }
 
-/**
- * Resolve a destination query with the server-side Geocoding API key.
- */
-async function geocodeAddress(address) {
-  if (!environment.googleMapsApiKey) {
-    throw new ApiError(503, "Google Maps is not configured on the server.");
-  }
-
-  const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
-  url.searchParams.set("address", address);
-  url.searchParams.set("key", environment.googleMapsApiKey);
-
-  let response;
-  try {
-    response = await fetch(url, {
-      signal: AbortSignal.timeout(GOOGLE_REQUEST_TIMEOUT_MS),
-    });
-  } catch {
-    throw new ApiError(502, "Google Maps geocoding is temporarily unavailable.");
-  }
-
-  if (!response.ok) {
-    throw new ApiError(502, "Google Maps geocoding is temporarily unavailable.");
-  }
-
-  let data;
-  try {
-    data = await response.json();
-  } catch {
-    throw new ApiError(502, "Google Maps returned an invalid geocoding response.");
-  }
-
-  if (data.status === "ZERO_RESULTS") {
-    throw new ApiError(404, "No matching destination was found.");
-  }
-
-  if (data.status !== "OK" || !data.results?.[0]?.geometry?.location) {
-    const providerDetail =
-      typeof data.error_message === "string"
-        ? `: ${data.error_message.slice(0, 300)}`
-        : "";
-    throw new ApiError(
-      502,
-      `Google Maps geocoding failed (${data.status || "unknown status"})${providerDetail}`,
-    );
-  }
-
-  const result = data.results[0];
-  const { lat, lng } = result.geometry.location;
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    throw new ApiError(502, "Google Maps returned invalid destination coordinates.");
-  }
-
-  return {
-    formattedAddress: result.formatted_address,
-    coordinate: {
-      latitude: lat,
-      longitude: lng,
-    },
-  };
-}
-
 async function getRouteAlternatives(source, destination) {
-  if (!environment.googleMapsApiKey) {
-    throw new ApiError(503, "Google Maps is not configured on the server.");
-  }
-
-  let response;
-  try {
-    response = await fetch(
-      "https://routes.googleapis.com/directions/v2:computeRoutes",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Goog-Api-Key": environment.googleMapsApiKey,
-          "X-Goog-FieldMask":
-            "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps",
-        },
-        body: JSON.stringify({
-          origin: {
-            location: {
-              latLng: {
-                latitude: source.latitude,
-                longitude: source.longitude,
-              },
-            },
-          },
-          destination: {
-            location: {
-              latLng: {
-                latitude: destination.latitude,
-                longitude: destination.longitude,
-              },
-            },
-          },
-          travelMode: "DRIVE",
-          routingPreference: "TRAFFIC_AWARE",
-          computeAlternativeRoutes: true,
-          polylineQuality: "OVERVIEW",
-          languageCode: "en",
-          units: "METRIC",
-        }),
-        signal: AbortSignal.timeout(GOOGLE_REQUEST_TIMEOUT_MS),
-      },
+  const crowFlyKm = haversineMeters(source, destination) / 1000;
+  if (crowFlyKm > environment.maxJourneyDistanceKm) {
+    throw new ApiError(
+      400,
+      `This journey is ${Math.round(crowFlyKm)} km away. Safe Route is designed for journeys under ${environment.maxJourneyDistanceKm} km.`,
     );
-  } catch (fetchErr) {
-    // If running in development and Google API network is unavailable (e.g. offline sandbox), fall back
-    if (process.env.NODE_ENV !== "test") {
-      return generateFallbackRoutes(source, destination);
-    }
-    throw new ApiError(502, "Google Routes is temporarily unavailable.");
   }
 
-  if (!response.ok) {
-    if (process.env.NODE_ENV !== "test") {
-      return generateFallbackRoutes(source, destination);
-    }
-    throw new ApiError(502, "Google Routes could not calculate this journey.");
-  }
+  const coords = `${source.longitude},${source.latitude};${destination.longitude},${destination.latitude}`;
+  const url = new URL(`${environment.osrmBaseUrl}/route/v1/${environment.osrmProfile}/${coords}`);
+  url.searchParams.set("alternatives", "3");
+  url.searchParams.set("steps", "true");
+  url.searchParams.set("geometries", "polyline");
+  url.searchParams.set("overview", "full");
 
-  let data;
+  let result;
   try {
-    data = await response.json();
+    result = await fetchJson(url, { headers: { "User-Agent": environment.geocoderUserAgent } });
   } catch {
-    throw new ApiError(502, "Google Routes returned an invalid response.");
+    throw new ApiError(502, "The routing service is temporarily unavailable. Please try again in a moment.");
   }
 
-  if (!Array.isArray(data.routes) || data.routes.length === 0) {
-    if (process.env.NODE_ENV !== "test") {
-      return generateFallbackRoutes(source, destination);
+  const data = result.body;
+  if (data?.code === "NoRoute" || (data?.code === "Ok" && (!data.routes || data.routes.length === 0))) {
+    throw new ApiError(404, "No drivable route was found between these two places.");
+  }
+  if (!result.ok || data?.code !== "Ok" || !Array.isArray(data.routes)) {
+    throw new ApiError(502, "The routing service could not calculate this journey.");
+  }
+
+  return data.routes.map((route, index) => {
+    if (typeof route.geometry !== "string" || !Number.isFinite(route.distance) || !Number.isFinite(route.duration)) {
+      throw new ApiError(502, "The routing service returned incomplete route data.");
     }
-    throw new ApiError(404, "Google Routes found no routes for this journey.");
-  }
-
-  return Promise.all(
-    data.routes.map(async (route, index) => {
-      const durationMatch =
-        typeof route.duration === "string" &&
-        route.duration.match(/^(\d+(?:\.\d+)?)s$/);
-      const encodedPolyline = route.polyline?.encodedPolyline;
-
-      if (
-        !Number.isFinite(route.distanceMeters) ||
-        !durationMatch ||
-        typeof encodedPolyline !== "string" ||
-        encodedPolyline.length === 0
-      ) {
-        throw new ApiError(502, "Google Routes returned incomplete route data.");
-      }
-
-      const coordinates = decodePolyline(encodedPolyline);
-      let safetyScore = null;
-      let riskLevel = "UNKNOWN";
-
-      if (coordinates.length >= 2) {
-        const assessment = await calculateRouteSafety(coordinates);
-        safetyScore = assessment.score;
-        riskLevel = assessment.riskLevel;
-      }
-
-      const rawSteps = route.legs?.[0]?.steps || [];
-      const steps = rawSteps.map((s, sIdx) => {
-        const inst =
-          s.navigationInstruction?.instructions ||
-          `Continue along step ${sIdx + 1}`;
-        const maneuver =
-          s.navigationInstruction?.maneuver?.toLowerCase() ||
-          (inst.includes("right")
-            ? "turn-right"
-            : inst.includes("left")
-            ? "turn-left"
-            : "straight");
-        return {
-          instruction: inst,
-          maneuver,
-          roadName:
-            s.navigationInstruction?.instructions || `Road Segment ${sIdx + 1}`,
-          distanceMeters: s.distanceMeters || 200,
-          durationSeconds: 30,
-          startLocation: {
-            latitude:
-              s.startLocation?.latLng?.latitude ||
-              (coordinates[sIdx]?.latitude ?? source.latitude),
-            longitude:
-              s.startLocation?.latLng?.longitude ||
-              (coordinates[sIdx]?.longitude ?? source.longitude),
-          },
-          endLocation: {
-            latitude:
-              s.endLocation?.latLng?.latitude ||
-              (coordinates[sIdx + 1]?.latitude ?? destination.latitude),
-            longitude:
-              s.endLocation?.latLng?.longitude ||
-              (coordinates[sIdx + 1]?.longitude ?? destination.longitude),
-          },
-        };
-      });
-
-      const result = {
-        id: `route-${index + 1}`,
-        name: `Route ${String.fromCharCode(65 + index)}`,
-        distanceMeters: route.distanceMeters,
-        durationSeconds: Number(durationMatch[1]),
-        encodedPolyline,
-        safetyScore,
-        riskLevel,
-      };
-
-      if (coordinates.length > 0) {
-        result.coordinates = coordinates;
-      }
-      if (steps.length > 0) {
-        result.steps = steps;
-      }
-
-      return result;
-    }),
-  );
+    return {
+      id: `route-${index + 1}`,
+      name: `Route ${String.fromCharCode(65 + index)}`,
+      distanceMeters: Math.round(route.distance),
+      durationSeconds: Math.round(route.duration),
+      encodedPolyline: route.geometry,
+      coordinates: decodePolyline(route.geometry),
+      steps: buildSteps(route),
+    };
+  });
 }
 
-module.exports = {
-  geocodeAddress,
-  getRouteAlternatives,
-  decodePolyline,
-  encodePolyline,
-};
+function _resetCachesForTests() {
+  geocodeCache.clear();
+  nextGeocodeSlot = 0;
+}
+
+module.exports = { geocodeAddress, getRouteAlternatives, _resetCachesForTests };

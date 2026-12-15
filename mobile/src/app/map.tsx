@@ -21,8 +21,10 @@ import {
   getHistoricalIncidents,
   searchDestination,
 } from '../services/routes';
+import { setJourneySession } from '../services/journeySession';
 import { getRiskLabel } from '../services/safety';
 import type {
+  AiStatus,
   Coordinate,
   HistoricalIncident,
   RoadSafetyFeedback,
@@ -72,6 +74,9 @@ export default function MapScreen() {
     originLng?: string;
     destinationLat?: string;
     destinationLng?: string;
+    from?: string;
+    to?: string;
+    auto?: string;
   }>();
   const router = useRouter();
 
@@ -100,6 +105,7 @@ export default function MapScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
 
   // Historical Safety Data states
   const [showHistoricalData, setShowHistoricalData] = useState(false);
@@ -111,10 +117,43 @@ export default function MapScreen() {
 
   // Automatically calculate initial routes on mount if coordinates exist
   useEffect(() => {
+    if (params.auto === '1' && params.from && params.to) {
+      void searchAndCalculate(params.from, params.to);
+      return;
+    }
     if (origin && destination && routes.length === 0) {
       handleCalculateRoutes();
     }
   }, []);
+
+  /** Home screen hand-off: geocode both addresses (free OpenStreetMap search), then plan routes. */
+  const searchAndCalculate = async (fromText: string, toText: string) => {
+    setLoadingRoutes(true);
+    setErrorMessage(null);
+    setOriginQuery(fromText);
+    setDestinationQuery(toText);
+    try {
+      const token = currentUser ? await currentUser.getIdToken() : undefined;
+      const from = await searchDestination(fromText, token);
+      const to = await searchDestination(toText, token);
+      setOrigin(from.coordinate);
+      setOriginQuery(from.formattedAddress);
+      setDestination(to.coordinate);
+      setFormattedDestination(to.formattedAddress);
+      setDestinationQuery(to.formattedAddress);
+      const result = await calculateRoutes({ origin: from.coordinate, destination: to.coordinate, mode: 'ALL' }, token);
+      setRoutes(result.routes);
+      setAiExplanation(result.aiExplanation);
+      setAiStatus(result.aiStatus);
+      setSelectedRouteId(result.recommendedRouteId || (result.routes[0]?.id ?? null));
+    } catch (error) {
+      setRoutes([]);
+      setSelectedRouteId(null);
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to plan this journey.');
+    } finally {
+      setLoadingRoutes(false);
+    }
+  };
 
   const handleCurrentLocation = async () => {
     setLoadingLocation(true);
@@ -213,9 +252,10 @@ export default function MapScreen() {
         { origin, destination, mode: 'ALL' },
         token,
       );
-      setRoutes(result);
-      setAiExplanation((result as any).aiExplanation || null);
-      setSelectedRouteId((result as any).recommendedRouteId || (result[0]?.id ?? null));
+      setRoutes(result.routes);
+      setAiExplanation(result.aiExplanation);
+      setAiStatus(result.aiStatus);
+      setSelectedRouteId(result.recommendedRouteId || (result.routes[0]?.id ?? null));
     } catch (error) {
       setRoutes([]);
       setSelectedRouteId(null);
@@ -250,23 +290,19 @@ export default function MapScreen() {
     const route = routes.find((r) => r.id === selectedRouteId) || routes[0];
     if (!route) return;
 
-    router.push({
-      pathname: '/journey',
-      params: {
-        routeName: route.name,
-        source: originQuery || 'Current Location',
-        destination: formattedDestination || destinationQuery || 'Destination',
-        originLat: origin?.latitude.toString(),
-        originLng: origin?.longitude.toString(),
-        destLat: destination?.latitude.toString(),
-        destLng: destination?.longitude.toString(),
-        duration: formatDuration(route.durationSeconds),
-        distance: formatDistance(route.distanceMeters),
-        safetyScore: route.safetyScore?.toString() || '88',
-        riskLevel: route.riskLevel || 'LOWER',
-        routeId: route.id,
-      },
+    if (!origin || !destination) return;
+
+    // The journey screen reads the full route (geometry, steps, safety details) from memory
+    setJourneySession({
+      route,
+      origin,
+      destination,
+      originLabel: originQuery || 'Current location',
+      destinationLabel: formattedDestination || destinationQuery || 'Destination',
+      aiExplanation,
+      aiStatus,
     });
+    router.push('/journey');
   };
 
   return (
@@ -463,10 +499,22 @@ export default function MapScreen() {
         {aiExplanation ? (
           <View style={styles.aiRecommendationCard}>
             <View style={styles.aiHeaderRow}>
-              <Text style={styles.aiBadge}>🤖 TAMIL NADU AI SAFETY MODEL</Text>
-              <Text style={styles.aiSubBadge}>MoRTH & Police Records</Text>
+              <Text style={styles.aiBadge}>🤖 SAFETY ASSESSMENT</Text>
+              <Text style={styles.aiSubBadge}>
+                {!aiStatus?.available
+                  ? 'Unavailable'
+                  : aiStatus.dataProvenance?.kind === 'seed'
+                  ? 'Sample data'
+                  : 'Dataset'}
+              </Text>
             </View>
             <Text style={styles.aiExplanationText}>{aiExplanation}</Text>
+            {aiStatus?.available && aiStatus.dataProvenance?.kind === 'seed' ? (
+              <Text style={styles.aiExplanationText}>
+                Scores use illustrative sample data, not official crime statistics, and are estimates
+                rather than guarantees.
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
@@ -477,6 +525,7 @@ export default function MapScreen() {
             {routes.map((route) => {
               const selected = route.id === selectedRouteId;
               const isLowerRisk = (route.safetyScore ?? 0) >= 80;
+              const hasScore = route.safetyScore !== null && route.safetyScore !== undefined;
               return (
                 <Pressable
                   key={route.id}
@@ -498,17 +547,17 @@ export default function MapScreen() {
                         style={[
                           styles.scorePill,
                           {
-                            backgroundColor: isLowerRisk ? '#E6F4EA' : '#FEF3D6',
+                            backgroundColor: !hasScore ? '#ECEFED' : isLowerRisk ? '#E6F4EA' : '#FEF3D6',
                           },
                         ]}
                       >
                         <Text
                           style={[
                             styles.scorePillText,
-                            { color: isLowerRisk ? '#137333' : '#B06000' },
+                            { color: !hasScore ? '#5E6B66' : isLowerRisk ? '#137333' : '#B06000' },
                           ]}
                         >
-                          {route.safetyScore ?? 85}/100 Safe
+                          {hasScore ? `${route.safetyScore}/100 Safe` : 'No score'}
                         </Text>
                       </View>
                     </View>
@@ -516,7 +565,7 @@ export default function MapScreen() {
                     {route.isRecommended ? (
                       <View style={styles.recommendedBadge}>
                         <Text style={styles.recommendedBadgeText}>
-                          ✨ AI Recommended Route for Tamil Nadu
+                          ✨ Recommended route
                         </Text>
                       </View>
                     ) : null}

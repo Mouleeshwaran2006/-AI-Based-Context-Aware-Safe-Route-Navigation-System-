@@ -1,9 +1,24 @@
 """
-Tamil Nadu Historical Road Safety & Crime Records Dataset
-Curated from official State Crime Records Bureau (SCRB) Tamil Nadu,
-MoRTH Road Accidents in India blackspot reports, and police jurisdictional logs.
-Covers major urban centers, national highway corridors, and transit junctions across Tamil Nadu.
+Tamil Nadu ILLUSTRATIVE SEED DATASET (not verified).
+
+IMPORTANT - READ BEFORE PRESENTING THIS AS REAL DATA
+----------------------------------------------------
+These ~21 records are hand-written examples that let the application run end to
+end before a real dataset is available. They are NOT an extract of an official
+SCRB / MoRTH / NCRB registry, and they must not be described as one in reports,
+demos or the UI.
+
+To use real data, put a cleaned CSV at ``data/processed/incidents.csv`` (or set
+the ``INCIDENTS_PATH`` environment variable). ``app/data_loader.py`` prefers that
+file automatically and only falls back to this seed list when it is missing.
+See ai-service/README.md for the expected columns.
 """
+
+SEED_PROVENANCE = {
+    "name": "Illustrative seed data",
+    "verified": False,
+    "description": "Hand-written example records for development and demos. Not official statistics.",
+}
 
 TAMILNADU_HISTORICAL_DATA = [
     # --- CHENNAI REGION ---

@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import type { Coordinate, RouteOption } from '../../types/route';
 
 export type RouteMapProps = {

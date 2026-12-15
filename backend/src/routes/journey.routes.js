@@ -1,22 +1,15 @@
 const express = require("express");
-const {
-  createJourney,
-  getJourneyHistory,
-  getJourneyById,
-  updateJourney,
-} = require("../controllers/journeyController");
-const { submitRoadFeedback } = require("../controllers/reportController");
+const { requireAuth } = require("../middleware/auth.middleware");
+const { validate } = require("../middleware/validate.middleware");
+const { journeyCreate, journeyUpdate, idParam } = require("../validation/schemas");
+const c = require("../controllers/journeyController");
 
 const router = express.Router();
+router.use(requireAuth);
 
-router.post("/", createJourney);
-router.get("/history", getJourneyHistory);
-router.get("/", getJourneyHistory);
-router.get("/:id", getJourneyById);
-router.patch("/:id", updateJourney);
-router.post("/:id/feedback", (req, _res, next) => {
-  req.body.journeyId = req.params.id;
-  next();
-}, submitRoadFeedback);
+router.post("/", validate(journeyCreate), c.createJourney);
+router.get("/history", c.getJourneyHistory);
+router.get("/:id", validate(idParam, "params"), c.getJourney);
+router.patch("/:id", validate(idParam, "params"), validate(journeyUpdate), c.updateJourney);
 
 module.exports = router;

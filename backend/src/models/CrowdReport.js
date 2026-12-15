@@ -5,11 +5,8 @@ const crowdReportSchema = new mongoose.Schema(
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: false,
-    },
-    userEmail: {
-      type: String,
-      default: "guest@saferoute.local",
+      required: true,
+      index: true,
     },
     journeyId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -33,7 +30,7 @@ const crowdReportSchema = new mongoose.Schema(
       type: Number,
       min: 1,
       max: 5,
-      default: 5,
+      required: true,
     },
     safetyLevel: {
       type: String,

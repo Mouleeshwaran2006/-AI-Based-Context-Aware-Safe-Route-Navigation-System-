@@ -1,74 +1,84 @@
-const { getFirebaseAdmin } = require("../config/firebase");
+const mongoose = require("mongoose");
+const environment = require("../config/environment");
+const ApiError = require("../utils/ApiError");
 const User = require("../models/User");
 
+function bearerToken(headerValue) {
+  if (typeof headerValue !== "string") return null;
+  const [scheme, token] = headerValue.split(" ");
+  return scheme === "Bearer" && token ? token.trim() : null;
+}
+
 /**
- * Verifies the Firebase Bearer token and attaches the Mongoose user to req.user.
- * Supports guest mode if token is omitted or is 'guest'.
+ * Verify a bearer token and return { uid, email, name } or throw ApiError.
+ * There is NO guest mode: a missing/invalid token is never converted into a shared account.
  */
-async function requireAuth(req, res, next) {
+async function verifyIdToken(token) {
+  if (environment.allowInsecureDevAuth && token.startsWith("dev:")) {
+    // Local testing only (never enabled in production): "Bearer dev:alice@example.com"
+    const email = token.slice(4).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new ApiError(401, "Invalid development token.");
+    return { uid: `dev-${email}`, email, name: email.split("@")[0] };
+  }
+
+  let auth;
   try {
-    const authorization = req.headers.authorization || "";
+    auth = require("../config/firebase").getFirebaseAuth();
+  } catch {
+    throw new ApiError(503, "Authentication is not configured on the server (Firebase Admin credentials missing).");
+  }
+  try {
+    const decoded = await auth.verifyIdToken(token);
+    return { uid: decoded.uid, email: decoded.email, name: decoded.name };
+  } catch {
+    throw new ApiError(401, "Your session has expired or is invalid. Please sign in again.");
+  }
+}
 
-    if (!authorization.startsWith("Bearer ")) {
-      // In development or guest mode, allow guest access
-      req.user = {
-        _id: "000000000000000000000000",
-        displayName: "Guest Explorer",
-        email: "guest@saferoute.local",
-      };
-      return next();
-    }
-
-    const idToken = authorization.slice("Bearer ".length).trim();
-    if (!idToken || idToken === "guest" || idToken === "null" || idToken === "undefined") {
-      req.user = {
-        _id: "000000000000000000000000",
-        displayName: "Guest Explorer",
-        email: "guest@saferoute.local",
-      };
-      return next();
-    }
-
-    try {
-      const admin = getFirebaseAdmin();
-      const decodedToken = await admin.auth().verifyIdToken(idToken);
-
-      let user = await User.findOne({ firebaseUid: decodedToken.uid });
-
-      if (!user) {
-        user = await User.create({
-          firebaseUid: decodedToken.uid,
-          email: decodedToken.email || undefined,
-          displayName: decodedToken.name || undefined,
-        });
-      }
-
-      req.user = user;
-      req.firebaseUser = decodedToken;
-      return next();
-    } catch (firebaseErr) {
-      // In development, if Firebase token cannot be validated online, fall back to guest user
-      if (process.env.NODE_ENV !== "production") {
-        req.user = {
-          _id: "000000000000000000000000",
-          displayName: "Dev User",
-          email: "dev@saferoute.local",
-        };
-        return next();
-      }
-
-      return res.status(401).json({
-        success: false,
-        message: "Invalid or expired authentication token.",
-      });
-    }
+/** Verifies the token when one is sent; anonymous requests continue without req.user. */
+async function optionalAuth(req, _res, next) {
+  try {
+    const token = bearerToken(req.headers.authorization);
+    if (token) req.firebaseUser = await verifyIdToken(token);
+    next();
   } catch (error) {
     next(error);
   }
 }
 
-async function optionalAuth(req, _res, next) {
-  return requireAuth(req, _res, next);
+async function requireAuth(req, _res, next) {
+  try {
+    const token = bearerToken(req.headers.authorization);
+    if (!token) throw new ApiError(401, "Please sign in to use this feature.");
+    if (mongoose.connection.readyState !== 1) throw new ApiError(503, "The database is unavailable right now. Please try again shortly.");
+
+    req.firebaseUser = await verifyIdToken(token);
+    // Atomic upsert: safe when several requests from a new user arrive at the same time.
+    req.user = await User.findOneAndUpdate(
+      { firebaseUid: req.firebaseUser.uid },
+      {
+        $setOnInsert: {
+          firebaseUid: req.firebaseUser.uid,
+          role: "user",
+          email: req.firebaseUser.email || undefined,
+          displayName: req.firebaseUser.name || undefined,
+        },
+      },
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+    );
+    next();
+  } catch (error) {
+    next(error);
+  }
 }
 
-module.exports = { requireAuth, optionalAuth };
+function requireRole(...roles) {
+  return (req, _res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return next(new ApiError(403, "You do not have permission to do that."));
+    }
+    return next();
+  };
+}
+
+module.exports = { requireAuth, optionalAuth, requireRole, verifyIdToken, bearerToken };

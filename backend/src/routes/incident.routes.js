@@ -1,102 +1,23 @@
 const express = require("express");
-const {
-  getRecentIncidents,
-  getHistoricalIncidents,
-  createIncident,
-  getIncidentStats,
-} = require("../services/incident.service");
-const { submitRoadFeedback } = require("../controllers/reportController");
+const { requireAuth, requireRole, optionalAuth } = require("../middleware/auth.middleware");
+const { validate } = require("../middleware/validate.middleware");
+const { incidentLimiter } = require("../middleware/rateLimit.middleware");
+const { incidentCreate, incidentReview, idParam, listQuery } = require("../validation/schemas");
+const c = require("../controllers/incident.controller");
 
 const router = express.Router();
 
-// GET /api/incidents — return recent incidents near coordinate or latest
-router.get("/", async (req, res, next) => {
-  try {
-    const lat = req.query.lat ? Number(req.query.lat) : 13.0827;
-    const lng = req.query.lng ? Number(req.query.lng) : 80.2707;
-    const radius = req.query.radius ? Number(req.query.radius) : 5000;
+// Public read endpoints (verified data + labelled dataset only)
+router.get("/", optionalAuth, c.getNearby);
+router.get("/historical", optionalAuth, validate(listQuery, "query"), c.getHistorical);
+router.get("/stats", optionalAuth, c.getStats);
 
-    const incidents = await getRecentIncidents({
-      latitude: lat,
-      longitude: lng,
-      radiusMeters: radius,
-    });
+// Reporting requires an account; reports start as PENDING
+router.post("/", requireAuth, incidentLimiter, validate(incidentCreate), c.create);
+router.get("/mine", requireAuth, c.mine);
 
-    res.status(200).json({
-      success: true,
-      count: incidents.length,
-      incidents,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-// GET /api/incidents/historical — historical safety incidents
-router.get("/historical", async (req, res, next) => {
-  try {
-    const { category, status, startDate, endDate, limit } = req.query;
-    const incidents = await getHistoricalIncidents({
-      category,
-      status,
-      startDate,
-      endDate,
-      limit: limit ? Number(limit) : 50,
-    });
-
-    res.status(200).json({
-      success: true,
-      count: incidents.length,
-      incidents,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-// GET /api/incidents/stats — incident categories & safety stats
-router.get("/stats", async (_req, res, next) => {
-  try {
-    const stats = await getIncidentStats();
-    res.status(200).json({
-      success: true,
-      stats,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-// POST /api/incidents — report new incident
-router.post("/", async (req, res, next) => {
-  try {
-    const { category, description, location, occurredAt } = req.body || {};
-    if (!category || !location) {
-      return res.status(400).json({
-        success: false,
-        message: "Category and location are required.",
-      });
-    }
-
-    const incident = await createIncident({
-      category,
-      description,
-      location,
-      occurredAt: occurredAt ? new Date(occurredAt) : new Date(),
-      reportedBy: req.user?._id || undefined,
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Incident reported successfully.",
-      incident,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-// POST /api/incidents/feedback — alias for road safety feedback
-router.post("/feedback", submitRoadFeedback);
+// Reviewer workflow: PENDING -> UNDER_REVIEW -> VERIFIED / REJECTED
+router.get("/review/queue", requireAuth, requireRole("admin", "responder"), validate(listQuery, "query"), c.reviewQueue);
+router.patch("/:id/review", requireAuth, requireRole("admin", "responder"), validate(idParam, "params"), validate(incidentReview), c.review);
 
 module.exports = router;

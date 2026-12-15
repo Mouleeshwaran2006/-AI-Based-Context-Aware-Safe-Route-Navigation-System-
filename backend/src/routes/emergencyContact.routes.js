@@ -1,5 +1,7 @@
 const express = require("express");
 const { requireAuth } = require("../middleware/auth.middleware");
+const { validate } = require("../middleware/validate.middleware");
+const { contactCreate, contactUpdate, idParam } = require("../validation/schemas");
 const {
   getContacts,
   createContact,
@@ -13,8 +15,8 @@ const router = express.Router();
 router.use(requireAuth);
 
 router.get("/", getContacts);
-router.post("/", createContact);
-router.put("/:id", updateContact);
-router.delete("/:id", deleteContact);
+router.post("/", validate(contactCreate), createContact);
+router.put("/:id", validate(idParam, "params"), validate(contactUpdate), updateContact);
+router.delete("/:id", validate(idParam, "params"), deleteContact);
 
 module.exports = router;

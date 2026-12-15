@@ -1,18 +1,5 @@
-module.exports = ({ config }) => {
-  const androidMapsApiKey = process.env.GOOGLE_MAPS_ANDROID_API_KEY?.trim();
-
-  return {
-    ...config,
-    plugins: [
-      ...(config.plugins || []),
-      ...(androidMapsApiKey
-        ? [
-            [
-              'react-native-maps',
-              { androidGoogleMapsApiKey: androidMapsApiKey },
-            ],
-          ]
-        : []),
-    ],
-  };
-};
+// No Google Maps SDK or API key is needed: maps are OpenStreetMap tiles drawn with Leaflet
+// (see src/components/map). Keep this file for future dynamic config.
+module.exports = ({ config }) => ({
+  ...config,
+});

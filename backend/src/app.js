@@ -3,6 +3,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const morgan = require("morgan");
 
+const environment = require("./config/environment");
 const authRoutes = require("./routes/auth.routes");
 const incidentRoutes = require("./routes/incident.routes");
 const journeyRoutes = require("./routes/journey.routes");
@@ -11,49 +12,42 @@ const reportRoutes = require("./routes/reportRoutes");
 const sosRoutes = require("./routes/sos.routes");
 const emergencyContactRoutes = require("./routes/emergencyContact.routes");
 const errorMiddleware = require("./middleware/error.middleware");
+const { globalLimiter } = require("./middleware/rateLimit.middleware");
 
 const app = express();
+app.set("trust proxy", 1); // correct client IPs behind Render/Netlify proxies for rate limiting
 
-// Security headers
 app.use(helmet({ crossOriginResourcePolicy: false }));
 
-// CORS — support mobile app, web, and development origins
+// Browsers must come from an allowed origin. Native apps send no Origin header and are allowed.
 app.use(
   cors({
-    origin: (origin, callback) => callback(null, true),
+    origin: (origin, callback) => {
+      if (!origin || environment.corsOrigins.includes(origin)) return callback(null, true);
+      return callback(null, false);
+    },
     credentials: true,
-  })
+  }),
 );
 
-// Request logging in development
-if (process.env.NODE_ENV !== "test") {
-  app.use(morgan("dev"));
-}
+if (process.env.NODE_ENV !== "test") app.use(morgan("dev"));
+app.use(express.json({ limit: "1mb" }));
+app.use(globalLimiter);
 
-// Body parsing — limit request size
-app.use(express.json({ limit: "100kb" }));
-
-// Root endpoint
 app.get("/", (_req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "SafeRoute API server is operational.",
-    healthEndpoint: "/health",
-    version: "1.0.0",
-    timestamp: new Date().toISOString(),
-  });
+  res.json({ success: true, message: "SafeRoute API server is operational.", healthEndpoint: "/health" });
 });
 
-// Health check — does not require auth or DB
 app.get("/health", (_req, res) => {
-  res.status(200).json({
+  const mongoose = require("mongoose");
+  res.json({
     success: true,
     message: "SafeRoute backend is running.",
+    database: mongoose.connection.readyState === 1 ? "connected" : "unavailable",
     timestamp: new Date().toISOString(),
   });
 });
 
-// API routes
 app.use("/api/auth", authRoutes);
 app.use("/api/incidents", incidentRoutes);
 app.use("/api/journeys", journeyRoutes);
@@ -62,15 +56,7 @@ app.use("/api/reports", reportRoutes);
 app.use("/api/sos", sosRoutes);
 app.use("/api/emergency-contacts", emergencyContactRoutes);
 
-// 404 for unmatched routes
-app.use((_req, res) => {
-  res.status(404).json({
-    success: false,
-    message: "API endpoint not found.",
-  });
-});
-
-// Central error handler (must be last)
+app.use((_req, res) => res.status(404).json({ success: false, message: "API endpoint not found." }));
 app.use(errorMiddleware);
 
 module.exports = app;
