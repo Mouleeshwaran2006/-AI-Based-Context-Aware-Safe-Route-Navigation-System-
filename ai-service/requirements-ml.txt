@@ -1,0 +1,6 @@
+# Only needed to LOAD a trained ML model (saved_models/risk_model.joblib) in the API.
+# Without these the service runs fine on the rule-based model.
+-r requirements.txt
+joblib>=1.3.0
+scikit-learn>=1.4.0
+xgboost>=2.0.0

@@ -68,6 +68,10 @@ class MLRiskScorer:
         return self.base.incidents
 
     @property
+    def facilities(self):
+        return self.base.facilities
+
+    @property
     def hotspots(self):
         return self.base.hotspots
 
@@ -76,7 +80,7 @@ class MLRiskScorer:
 
     def score_points(self, lats: np.ndarray, lngs: np.ndarray, hour: float) -> Dict[str, np.ndarray]:
         rule = self.base.score_points(lats, lngs, hour)
-        feats = compute_point_features(lats, lngs, hour, self._history(), self.hotspots_for_features)
+        feats = compute_point_features(lats, lngs, hour, self._history(), self.hotspots_for_features, self.base.facilities)
         proba = self.model.predict_proba(feats)[:, 1]
         blended = ML_WEIGHT * proba + (1.0 - ML_WEIGHT) * rule["risk"]
         blended = np.where(rule["has_data"], np.maximum(config.MIN_KNOWN_AREA_RISK, blended), config.UNKNOWN_AREA_RISK)

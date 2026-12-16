@@ -23,6 +23,7 @@ def _int(name: str, default: int) -> int:
 # Data / model locations
 INCIDENTS_PATH = Path(os.getenv("INCIDENTS_PATH", BASE_DIR / "data" / "processed" / "incidents.csv"))
 HOTSPOTS_PATH = Path(os.getenv("HOTSPOTS_PATH", BASE_DIR / "saved_models" / "hotspots.json"))
+FACILITIES_PATH = Path(os.getenv("FACILITIES_PATH", BASE_DIR / "data" / "processed" / "facilities.json"))
 MODEL_PATH = Path(os.getenv("MODEL_PATH", BASE_DIR / "saved_models" / "risk_model.joblib"))
 
 # Segment based route evaluation (plan section 5: ~100 m segments)

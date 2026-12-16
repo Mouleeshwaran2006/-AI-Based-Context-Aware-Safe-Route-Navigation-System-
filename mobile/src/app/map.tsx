@@ -22,8 +22,10 @@ import {
   searchDestination,
 } from '../services/routes';
 import { setJourneySession } from '../services/journeySession';
+import { getHeatmap } from '../services/routes';
 import { getRiskLabel } from '../services/safety';
 import type {
+  HeatmapData,
   AiStatus,
   Coordinate,
   HistoricalIncident,
@@ -106,6 +108,9 @@ export default function MapScreen() {
 
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [heatmap, setHeatmap] = useState<HeatmapData | null>(null);
+  const [heatmapNote, setHeatmapNote] = useState<string | null>(null);
 
   // Historical Safety Data states
   const [showHistoricalData, setShowHistoricalData] = useState(false);
@@ -125,6 +130,28 @@ export default function MapScreen() {
       handleCalculateRoutes();
     }
   }, []);
+
+  // Safety heatmap: loaded on demand for the area around the current trip
+  useEffect(() => {
+    if (!showHeatmap || !origin || !destination) {
+      setHeatmap(null);
+      return;
+    }
+    let cancelled = false;
+    setHeatmapNote(null);
+    getHeatmap([origin, destination])
+      .then((data) => {
+        if (!cancelled) setHeatmap(data);
+      })
+      .catch((error: Error) => {
+        if (cancelled) return;
+        setHeatmap(null);
+        setHeatmapNote(error.message || 'The heatmap could not be loaded.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showHeatmap, origin, destination]);
 
   /** Home screen hand-off: geocode both addresses (free OpenStreetMap search), then plan routes. */
   const searchAndCalculate = async (fromText: string, toText: string) => {
@@ -341,7 +368,24 @@ export default function MapScreen() {
           routes={routes}
           selectedRouteId={selectedRouteId}
           onRouteSelect={setSelectedRouteId}
+          heatmap={heatmap}
         />
+      </View>
+
+      <View style={styles.heatRow}>
+        <Pressable
+          style={[styles.heatChip, showHeatmap && styles.heatChipOn]}
+          onPress={() => setShowHeatmap((on) => !on)}
+        >
+          <Text style={[styles.heatChipText, showHeatmap && styles.heatChipTextOn]}>
+            {showHeatmap ? '● Safety heatmap on' : '○ Show safety heatmap'}
+          </Text>
+        </Pressable>
+        {showHeatmap ? (
+          <Text style={styles.heatNote}>
+            {heatmapNote ?? 'Green = lower estimated risk, red = higher. Estimates, not guarantees.'}
+          </Text>
+        ) : null}
       </View>
 
       <ScrollView
@@ -484,9 +528,9 @@ export default function MapScreen() {
                 <Text style={styles.feedbackRoad}>
                   {fb.roadName} · {fb.safetyScore}/5 ★
                 </Text>
-                <Text style={styles.feedbackComment}>
-                  "{fb.comment || 'Good lighting and visibility reported.'}"
-                </Text>
+                {fb.comment ? (
+                  <Text style={styles.feedbackComment}>"{fb.comment}"</Text>
+                ) : null}
                 <Text style={styles.feedbackMeta}>
                   Lighting: {fb.lighting} · Condition: {fb.roadCondition}
                 </Text>
@@ -638,6 +682,12 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontSize: 12,
   },
+  heatRow: { paddingHorizontal: 20, paddingTop: 10, gap: 6 },
+  heatChip: { alignSelf: 'flex-start', borderRadius: 18, borderWidth: 1, borderColor: '#CFE0D9', paddingVertical: 8, paddingHorizontal: 14, backgroundColor: '#FFFFFF' },
+  heatChipOn: { backgroundColor: '#183D34', borderColor: '#183D34' },
+  heatChipText: { color: '#183D34', fontWeight: '800', fontSize: 12 },
+  heatChipTextOn: { color: '#FFFFFF' },
+  heatNote: { color: '#70817B', fontSize: 11, lineHeight: 16 },
   mapContainer: {
     flex: 1,
     marginHorizontal: 14,

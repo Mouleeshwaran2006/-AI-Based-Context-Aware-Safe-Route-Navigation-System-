@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app import config
 from app.data_loader import load_incidents
+from app.facilities import load_facilities
 from app.features import risk_level_from_safety
 from app.ml_scorer import MLRiskScorer, load_hotspots, load_model_bundle
 from app.risk_model import (
@@ -32,6 +33,7 @@ class AppState:
     provenance: Dict[str, Any] = {}
     records: List[Dict[str, Any]] = []
     hotspots: List[Dict[str, Any]] = []
+    facilities_count: int = 0
 
 
 state = AppState()
@@ -40,12 +42,16 @@ state = AppState()
 def build_state() -> None:
     records, provenance = load_incidents()
     hotspots = load_hotspots()
-    base = RuleBasedRiskModel(IncidentSet.from_records(records), hotspots)
+    facilities = load_facilities()
+    base = RuleBasedRiskModel(IncidentSet.from_records(records), hotspots, facilities)
     bundle = load_model_bundle()
     state.model = MLRiskScorer(base, bundle) if bundle else base
+    if bundle and bundle.get("facilities_used") and facilities.size == 0:
+        log.warning("The ML model was trained WITH police/hospital data but %s is missing; predictions may be skewed.", config.FACILITIES_PATH)
     state.records = records
     state.provenance = provenance
     state.hotspots = hotspots
+    state.facilities_count = facilities.size
     log.info("Loaded %d records (%s), %d hotspots, model=%s", len(records), provenance.get("kind"), len(hotspots), state.model.model_type)
 
 
@@ -126,6 +132,7 @@ def model_info():
         "usesMachineLearning": state.model.model_type.startswith("ml_"),
         "dataProvenance": state.provenance,
         "hotspots": len(state.hotspots),
+        "facilities": state.facilities_count,
         "segmentLengthMeters": config.SEGMENT_LENGTH_M,
         "notes": [
             "Scores are model assessments, not guarantees that a place is safe or unsafe.",

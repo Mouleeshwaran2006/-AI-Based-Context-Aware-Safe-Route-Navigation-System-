@@ -8,6 +8,7 @@ const B = { latitude: 13.0405, longitude: 80.2337 };
 test("HTTP API", async (t) => {
   let aiMode = "ok";
   let lastAiBody = null;
+  let lastGridQuery = null;
 
   const osrm = await start({
     handler: (req, res) => {
@@ -24,6 +25,12 @@ test("HTTP API", async (t) => {
   const ai = await start({
     handler: (req, res) => {
       if (aiMode === "down") return json(res, 500, { detail: "boom" });
+      if (req.url.startsWith("/risk-grid")) {
+        const q = new URL(req.url, "http://x").searchParams;
+        lastGridQuery = Object.fromEntries(q);
+        if (Number(q.get("step_m")) < 150) return json(res, 400, { detail: "Area too large" });
+        return json(res, 200, { hour: 22, stepMeters: Number(q.get("step_m")), count: 1, cells: [{ latitude: 13.0, longitude: 80.0, riskScore: 70, riskLevel: "ELEVATED", hasData: true }] });
+      }
       let raw = "";
       req.on("data", (c) => (raw += c));
       req.on("end", () => {
@@ -104,6 +111,20 @@ test("HTTP API", async (t) => {
     const ok = await call("/api/routes/geocode?address=T%20Nagar");
     assert.equal(ok.status, 200);
     assert.equal(ok.body.coordinate.latitude, 13.0418);
+  });
+
+  await t.test("heatmap proxies the AI risk grid and validates the area", async () => {
+    const ok = await call("/api/safety/heatmap?minLat=13&maxLat=13.05&minLng=80&maxLng=80.05&stepMeters=300&hour=22");
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.cells[0].riskLevel, "ELEVATED");
+    assert.equal(lastGridQuery.step_m, "300");
+    assert.equal(lastGridQuery.hour, "22");
+    assert.equal((await call("/api/safety/heatmap?minLat=13.05&maxLat=13&minLng=80&maxLng=80.05")).status, 400, "inverted box");
+    assert.equal((await call("/api/safety/heatmap?minLat=13")).status, 400, "missing params");
+    assert.equal((await call("/api/safety/heatmap?minLat=13&maxLat=13.05&minLng=80&maxLng=80.05&stepMeters=50")).status, 400, "step too small");
+    aiMode = "down";
+    assert.equal((await call("/api/safety/heatmap?minLat=13&maxLat=13.05&minLng=80&maxLng=80.05")).status, 503);
+    aiMode = "ok";
   });
 
   await t.test("malformed JSON is a 400, not a 500", async () => {

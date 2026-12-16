@@ -87,4 +87,23 @@ async function fetchDatasetIncidents(limit = 200) {
   }
 }
 
-module.exports = { assessRoutes, mergeAssessment, fetchDatasetIncidents, UNAVAILABLE_MESSAGE };
+async function fetchRiskGrid({ minLat, minLng, maxLat, maxLng, stepMeters, hour }) {
+  const url = new URL(`${environment.aiServiceUrl}/risk-grid`);
+  url.searchParams.set("min_lat", minLat);
+  url.searchParams.set("min_lng", minLng);
+  url.searchParams.set("max_lat", maxLat);
+  url.searchParams.set("max_lng", maxLng);
+  url.searchParams.set("step_m", stepMeters);
+  if (Number.isInteger(hour)) url.searchParams.set("hour", hour);
+  const headers = environment.aiServiceApiKey ? { "X-Internal-Key": environment.aiServiceApiKey } : {};
+  try {
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(environment.aiTimeoutMs) });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) return { available: response.status === 400, status: response.status, message: data?.detail || UNAVAILABLE_MESSAGE };
+    return { available: true, data };
+  } catch (error) {
+    return { available: false, message: UNAVAILABLE_MESSAGE, detail: error.message };
+  }
+}
+
+module.exports = { assessRoutes, mergeAssessment, fetchDatasetIncidents, fetchRiskGrid, UNAVAILABLE_MESSAGE };
