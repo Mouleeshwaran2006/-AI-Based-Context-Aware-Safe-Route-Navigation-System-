@@ -39,6 +39,7 @@ from sklearn.metrics import (
 from xgboost import XGBClassifier
 
 from app import config
+from app.facilities import load_facilities
 from app.features import FEATURE_NAMES
 from app.preprocessing.feature_engineering import (
     HISTORY_WINDOW_DAYS,
@@ -181,7 +182,8 @@ def main() -> None:
         print(f"[warn] hotspot feature disabled: {exc}")
         hot = []
 
-    table = build_training_table(df, hotspots=hot, label_threshold=args.label_threshold)
+    facilities = load_facilities()
+    table = build_training_table(df, hotspots=hot, facilities=facilities, label_threshold=args.label_threshold)
     masks, test_periods = split_scenarios(table, args.test_fraction, args.seed)
     X, y = table.X, table.y
     print(f"Rows: {len(y)} | positive rate {y.mean():.3f} | test months: {test_periods}")
@@ -222,6 +224,7 @@ def main() -> None:
         "algorithm": best_name,
         "features": FEATURE_NAMES,
         "hotspots": hot,
+        "facilities_used": facilities.size > 0,
         "history_window_days": HISTORY_WINDOW_DAYS,
         "reference_end_day": float((ref_end - pd.Timestamp("1970-01-01")).total_seconds() / 86400.0),
         "label_threshold": args.label_threshold,

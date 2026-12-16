@@ -8,6 +8,7 @@ import type {
   RouteOption,
   RoutePlan,
   IncidentCategory,
+  HeatmapData,
 } from '../types/route';
 
 type GeocodeResponse = {
@@ -239,4 +240,63 @@ export async function submitIncidentReport(report: {
     report,
   );
   return response.data;
+}
+
+export type ReviewIncident = {
+  _id: string;
+  category: string;
+  description?: string;
+  location: { type: 'Point'; coordinates: [number, number] };
+  verificationStatus: 'pending' | 'under_review' | 'verified' | 'rejected';
+  createdAt: string;
+};
+
+/** Reviewer tools (admin / responder accounts only; the server enforces this). */
+export async function getReviewQueue(status: 'pending' | 'under_review') {
+  const response = await api.get<{ incidents: ReviewIncident[] }>('/incidents/review/queue', {
+    params: { status, limit: 50 },
+  });
+  return response.data.incidents;
+}
+
+export async function reviewIncident(
+  id: string,
+  verificationStatus: 'under_review' | 'verified' | 'rejected',
+) {
+  const response = await api.patch(`/incidents/${id}/review`, { verificationStatus });
+  return response.data;
+}
+
+const MAX_HEAT_CELLS = 1200;
+
+/**
+ * Safety heatmap for the area around a journey. The grid step is chosen so the map never has to
+ * draw more than ~1200 cells. Colours are model assessments, not guarantees.
+ */
+export async function getHeatmap(points: Coordinate[], hour?: number): Promise<HeatmapData> {
+  const lats = points.map((p) => p.latitude);
+  const lngs = points.map((p) => p.longitude);
+  const pad = 0.01; // ~1.1 km of context around the trip
+  const minLat = Math.min(...lats) - pad;
+  const maxLat = Math.max(...lats) + pad;
+  const minLng = Math.min(...lngs) - pad;
+  const maxLng = Math.max(...lngs) + pad;
+
+  const heightM = (maxLat - minLat) * 111320;
+  const widthM = (maxLng - minLng) * 111320 * Math.cos(((minLat + maxLat) / 2) * (Math.PI / 180));
+  const stepMeters = Math.min(3000, Math.max(150, Math.ceil(Math.sqrt((heightM * widthM) / MAX_HEAT_CELLS))));
+
+  const response = await api.get<{
+    stepMeters: number;
+    cells: HeatmapData['cells'];
+  }>('/safety/heatmap', { params: { minLat, maxLat, minLng, maxLng, stepMeters, ...(hour !== undefined ? { hour } : {}) } });
+
+  const halfLat = response.data.stepMeters / 111320 / 2;
+  const halfLng = halfLat / Math.cos(((minLat + maxLat) / 2) * (Math.PI / 180));
+  return {
+    id: `${minLat.toFixed(4)}:${minLng.toFixed(4)}:${response.data.stepMeters}:${Date.now()}`,
+    halfLat,
+    halfLng,
+    cells: response.data.cells,
+  };
 }

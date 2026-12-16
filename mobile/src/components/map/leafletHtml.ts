@@ -15,6 +15,12 @@ export type MapStatePayload = {
   destination: { latitude: number; longitude: number } | null;
   current: { latitude: number; longitude: number } | null;
   selectedRouteId: string | null;
+  heat?: {
+    id: string;
+    halfLat: number;
+    halfLng: number;
+    cells: Array<{ latitude: number; longitude: number; color: string }>;
+  } | null;
   routes: Array<{
     id: string;
     color: string;
@@ -71,15 +77,35 @@ export function buildMapHtml(tileUrl: string = DEFAULT_TILE_URL): string {
   });
   layer.on('tileload', function () { document.getElementById('msg').style.display = 'none'; });
 
+  var heatLayer = L.layerGroup().addTo(map);
   var overlay = L.layerGroup().addTo(map);
   var lastFitKey = null;
+  var lastHeatId = null;
 
   function pin(latlng, cls) {
     return L.marker(latlng, { icon: L.divIcon({ className: '', html: '<div class="pin ' + cls + '"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false });
   }
   function ll(c) { return [c.latitude, c.longitude]; }
 
+  // The heatmap can hold ~1000 rectangles, so only redraw it when its data actually changes
+  function drawHeat(heat) {
+    var id = heat ? heat.id : null;
+    if (id === lastHeatId) return;
+    lastHeatId = id;
+    heatLayer.clearLayers();
+    if (!heat) return;
+    heat.cells.forEach(function (c) {
+      L.rectangle(
+        [[c.latitude - heat.halfLat, c.longitude - heat.halfLng], [c.latitude + heat.halfLat, c.longitude + heat.halfLng]],
+        { stroke: false, fillColor: c.color, fillOpacity: 0.35, interactive: false }
+      ).addTo(heatLayer);
+    });
+    // Keep the heatmap underneath the route lines
+    heatLayer.eachLayer(function (layer) { layer.bringToBack(); });
+  }
+
   function update(state) {
+    drawHeat(state.heat || null);
     overlay.clearLayers();
     var bounds = [];
 

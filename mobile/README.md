@@ -1,72 +1,34 @@
-# Mobile Application (Frontend)
+# Mobile application
 
-React Native mobile client for the AI-Based Context-Aware Safe Route Navigation System.
+Expo / React Native client for the AI-Based Context-Aware Safe Route Navigation System.
 
-## Technology Stack
+## Stack
+- Expo (React Native, TypeScript), Expo Router
+- **Maps: Leaflet + OpenStreetMap tiles** (free, no API key) shown in a WebView on phones and an iframe on web
+- Firebase Authentication (free Spark plan) for sign-in
+- Socket.IO for live journey monitoring
 
-- **Framework**: React Native
-- **Language**: TypeScript
-- **State Management / Navigation**: React Navigation
-- **Maps & Geolocation**: Google Maps Platform / MapLibre
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js (v18 or higher)
-- npm or yarn
-- Android Studio (for Android emulator) or Xcode (for iOS simulator, macOS only)
-
-### Installation
+## Setup
+Requires a recent Node.js (some Expo/Firebase packages need Node 24.12+).
 
 ```bash
 cd mobile
 npm install
+npx expo install react-native-webview expo-sms   # pins the versions that match your Expo SDK
+cp .env.example .env                              # backend URL + Firebase web config
+npx expo start
 ```
+On a real phone set `EXPO_PUBLIC_API_URL` to your computer's LAN address (e.g. `http://192.168.1.20:5000`);
+`localhost` only works in an emulator/browser.
 
-### Environment Configuration
+## Features
+- Plan a trip, see alternatives coloured by safety, tap a route to select it
+- Live navigation with real GPS, automatic turn advance, arrival detection
+- Alerts offering a safer route when you leave the route, risk ahead rises, or a new report appears nearby
+- **SOS**: texts your emergency contacts a map link from your own SIM (you press send); works from cached contacts offline
+- Report unsafe places (reviewed before they can affect scores)
+- *Demo drive* button on the journey screen replays the route for presentations without moving
 
-Copy `.env.example` to `.env` and configure the Firebase client settings,
-backend URL, and map keys. Do not commit `.env`.
-
-```bash
-cp .env.example .env
-```
-
-The web map reads `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY`; restrict this client key
-to the Maps JavaScript API and your development/production website referrers.
-Android native maps read `GOOGLE_MAPS_ANDROID_API_KEY` at Expo config time;
-restrict that key to the Android Maps SDK and the app package/signing
-certificate. The backend's `GOOGLE_MAPS_API_KEY` is server-side and must only
-be configured in `backend/.env`, restricted to the Geocoding API and Routes
-API. Enable billing and the Maps JavaScript API, Maps SDK for Android,
-Geocoding API, and Routes API in the Google Cloud project.
-
-Routes and geocoding are requested through authenticated backend endpoints.
-The route UI currently requests driving alternatives and labels the safety
-assessment as unavailable until the AI service is integrated.
-
-Default settings:
-```env
-EXPO_PUBLIC_API_URL=http://localhost:5000/api
-```
-
-### Running the App
-
-Start the Metro bundler:
-
-```bash
-npm start
-```
-
-Run on Android emulator/device:
-
-```bash
-npm run android
-```
-
-Run on iOS simulator:
-
-```bash
-npm run ios
-```
+## Map tile policy
+OpenStreetMap's public tile server is for light use and requires the visible attribution (included).
+For heavy use set `EXPO_PUBLIC_TILE_URL` to a provider that allows your usage.

@@ -10,6 +10,7 @@ const journeyRoutes = require("./routes/journey.routes");
 const routeRoutes = require("./routes/route.routes");
 const reportRoutes = require("./routes/reportRoutes");
 const sosRoutes = require("./routes/sos.routes");
+const safetyRoutes = require("./routes/safety.routes");
 const emergencyContactRoutes = require("./routes/emergencyContact.routes");
 const errorMiddleware = require("./middleware/error.middleware");
 const { globalLimiter } = require("./middleware/rateLimit.middleware");
@@ -54,6 +55,7 @@ app.use("/api/journeys", journeyRoutes);
 app.use("/api/routes", routeRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/sos", sosRoutes);
+app.use("/api/safety", safetyRoutes);
 app.use("/api/emergency-contacts", emergencyContactRoutes);
 
 app.use((_req, res) => res.status(404).json({ success: false, message: "API endpoint not found." }));

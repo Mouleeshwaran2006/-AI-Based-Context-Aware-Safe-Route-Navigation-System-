@@ -13,12 +13,13 @@ export default function RouteMap({
   selectedRouteId,
   onRouteSelect,
   currentPosition,
+  heatmap,
 }: RouteMapProps) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [ready, setReady] = useState(false);
   const state = useMemo(
-    () => toMapState({ origin, destination, routes, selectedRouteId, currentPosition }),
-    [origin, destination, routes, selectedRouteId, currentPosition],
+    () => toMapState({ origin, destination, routes, selectedRouteId, currentPosition, heatmap }),
+    [origin, destination, routes, selectedRouteId, currentPosition, heatmap],
   );
 
   useEffect(() => {

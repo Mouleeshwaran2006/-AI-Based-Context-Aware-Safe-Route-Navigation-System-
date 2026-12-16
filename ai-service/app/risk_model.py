@@ -30,6 +30,7 @@ from app.features import (
     risk_level_from_safety,
     time_relevance,
 )
+from app.facilities import FacilitySet
 from app.geo import distance_matrix_m, segment_route
 
 BLOCK = 256
@@ -223,8 +224,14 @@ class RuleBasedRiskModel:
 
     model_type = "rule_based_v3"
 
-    def __init__(self, incidents: IncidentSet, hotspots: Optional[List[Dict[str, Any]]] = None):
+    def __init__(
+        self,
+        incidents: IncidentSet,
+        hotspots: Optional[List[Dict[str, Any]]] = None,
+        facilities: Optional[FacilitySet] = None,
+    ):
         self.incidents = incidents
+        self.facilities = facilities if facilities is not None else FacilitySet.empty()
         self.hotspots = hotspots or []
         self._h_lat = np.array([h["latitude"] for h in self.hotspots], dtype=float)
         self._h_lng = np.array([h["longitude"] for h in self.hotspots], dtype=float)
@@ -232,7 +239,7 @@ class RuleBasedRiskModel:
         self._h_str = np.array([h.get("strength", 0.5) for h in self.hotspots], dtype=float)
 
     def with_extra(self, extra: IncidentSet) -> "RuleBasedRiskModel":
-        clone = RuleBasedRiskModel(self.incidents.concat(extra), self.hotspots)
+        clone = RuleBasedRiskModel(self.incidents.concat(extra), self.hotspots, self.facilities)
         return clone
 
     # -- core scoring --------------------------------------------------------
@@ -268,6 +275,16 @@ class RuleBasedRiskModel:
 
                 ks = gaussian_kernel(d, 300.0) * (d <= 800.0) * safe_mask[None, :]
                 mitigation = np.minimum(0.35, 0.15 * ks.sum(axis=1))
+
+            fac = self.facilities
+            if fac.size:
+                # Help nearby: police stations help more than hospitals. Total mitigation is capped.
+                df = distance_matrix_m(lats[sl], lngs[sl], fac.lat, fac.lng)
+                strength = np.where(fac.is_police, 0.12, 0.05)
+                help_near = (gaussian_kernel(df, 300.0) * (df <= 800.0) * strength[None, :]).sum(axis=1)
+                mitigation = mitigation + help_near
+
+            mitigation = np.minimum(0.40, mitigation)
 
             if len(self._h_lat):
                 dh = distance_matrix_m(lats[sl], lngs[sl], self._h_lat, self._h_lng)
@@ -364,7 +381,18 @@ def assess_route(model: RuleBasedRiskModel, route: Dict[str, Any], hour: float) 
             f"Limited data: only {round(coverage * 100)}% of this route has nearby safety records, so the score is less reliable."
         )
 
+    police_info: Dict[str, Any] = {}
+    fac = model.facilities
+    if fac.is_police.any():
+        pl, pg = fac.lat[fac.is_police], fac.lng[fac.is_police]
+        d_station = distance_matrix_m(segs["mid"][:, 0], segs["mid"][:, 1], pl, pg).min(axis=0)  # per station
+        police_info = {
+            "nearestPoliceMeters": round(float(d_station.min())),
+            "policeStationsNearRoute": int((d_station <= 300.0).sum()),
+        }
+
     return {
+        **police_info,
         "id": route.get("id"),
         "name": route.get("name"),
         "distanceMeters": route.get("distanceMeters"),

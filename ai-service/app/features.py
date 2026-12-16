@@ -90,12 +90,14 @@ FEATURE_NAMES = [
     "hour_cos",
     "is_night",
     "time_matched_wsev_500m",
+    "nearest_police_m",
+    "nearest_hospital_m",
 ]
 _CAP_INCIDENT_M = 3000.0
 _CAP_HOTSPOT_M = 5000.0
 
 
-def compute_point_features(lats, lngs, hour, incidents, hotspots=None, block: int = 256) -> np.ndarray:
+def compute_point_features(lats, lngs, hour, incidents, hotspots=None, facilities=None, block: int = 256) -> np.ndarray:
     """Feature matrix (n_points, len(FEATURE_NAMES)) for points at a given hour.
 
     ``incidents`` is an ``app.risk_model.IncidentSet`` that has ALREADY been filtered to
@@ -119,6 +121,9 @@ def compute_point_features(lats, lngs, hour, incidents, hotspots=None, block: in
     out[:, FEATURE_NAMES.index("nearest_hotspot_m")] = _CAP_HOTSPOT_M
     out[:, FEATURE_NAMES.index("nearest_incident_m")] = _CAP_INCIDENT_M
     out[:, FEATURE_NAMES.index("nearest_safe_corridor_m")] = _CAP_INCIDENT_M
+    out[:, FEATURE_NAMES.index("nearest_police_m")] = _CAP_INCIDENT_M
+    out[:, FEATURE_NAMES.index("nearest_hospital_m")] = _CAP_INCIDENT_M
+    has_fac = facilities is not None and facilities.size > 0
 
     if incidents is not None and incidents.size:
         haz = ~incidents.is_safe
@@ -149,6 +154,14 @@ def compute_point_features(lats, lngs, hour, incidents, hotspots=None, block: in
             if incidents.is_safe.any():
                 ds = np.where(incidents.is_safe[None, :], d, np.inf)
                 out[sl, ix["nearest_safe_corridor_m"]] = np.minimum(ds.min(axis=1), _CAP_INCIDENT_M)
+        if has_fac:
+            dfac = distance_matrix_m(lats[sl], lngs[sl], facilities.lat, facilities.lng)
+            if facilities.is_police.any():
+                dp = np.where(facilities.is_police[None, :], dfac, np.inf).min(axis=1)
+                out[sl, FEATURE_NAMES.index("nearest_police_m")] = np.minimum(dp, _CAP_INCIDENT_M)
+            if (~facilities.is_police).any():
+                dh2 = np.where(~facilities.is_police[None, :], dfac, np.inf).min(axis=1)
+                out[sl, FEATURE_NAMES.index("nearest_hospital_m")] = np.minimum(dh2, _CAP_INCIDENT_M)
         if hot:
             dhot = distance_matrix_m(lats[sl], lngs[sl], h_lat, h_lng)
             out[sl, FEATURE_NAMES.index("nearest_hotspot_m")] = np.minimum(dhot.min(axis=1), _CAP_HOTSPOT_M)

@@ -624,6 +624,12 @@ export default function JourneyScreen() {
               ? `${formatDistance(distanceLeft)} to destination (straight line)`
               : `${formatDuration(route.durationSeconds)} · ${formatDistance(route.distanceMeters)}`}
           </Text>
+          {route.policeStationsNearRoute !== undefined ? (
+            <Text style={styles.routeDetail}>
+              🚓 {route.policeStationsNearRoute} police station{route.policeStationsNearRoute === 1 ? '' : 's'} within
+              300 m of this route (nearest {formatDistance(route.nearestPoliceMeters ?? 0)})
+            </Text>
+          ) : null}
           {route.warnings?.map((warning) => (
             <Text key={warning} style={extra.warningLine}>• {warning}</Text>
           ))}

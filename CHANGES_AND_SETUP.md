@@ -32,28 +32,29 @@ Fair-use note: the public OSRM and Nominatim servers are for demos and student p
 - Home screen hands off to the map (the hardcoded fake routes are gone). Safety screen has a real **incident report form** and **SOS**. SOS texts your contacts a map link from your own SIM (free) and works from cached contacts when offline.
 - Honest labels everywhere (no fake 85/88 scores, no "MoRTH & Police Records" claim).
 
+## 5. Added in the second pass
+- **Safety heatmap** (plan section 6): `GET /api/safety/heatmap` -> AI `/risk-grid`; a toggle on the map screen draws green->red cells under the routes. Only cells that have data are drawn.
+- **Reviewer workflow in the app**: `Profile -> Review incident reports` (admin/responder only): start review, verify, reject. Make an admin with `cd backend && npm run make-admin -- you@example.com`.
+- **Police stations and hospitals** (plan section 3.1): `python -m training.fetch_facilities --bbox south,west,north,east` downloads them from OpenStreetMap (free). Nearby help slightly lowers risk, the route shows "N police stations within 300 m", and two new ML features use the distances. They never count as "data coverage".
+- Fabricated UI text removed (e.g. the "Good lighting and visibility reported" default on feedback with no comment).
+- `render.yaml` (free-tier deployment of both services), `.github/workflows/ci.yml` (runs all tests on every push), stale Google-Maps READMEs rewritten, lean `requirements.txt` (ML packages split into `requirements-ml.txt`).
+
 ## Verified here
-- AI service: 24 pytest tests pass (including a full train -> save -> load-in-API test on **synthetic** data).
-- Backend: 31 tests pass (OSM clients, API, auth, validation, journey monitor). Full chain also run with the real AI service.
-- Map page JavaScript: loaded with the real Leaflet library in jsdom (draws routes/segments/pins, taps select routes).
+- **AI service: 30 pytest tests pass** (incl. a full clean -> cluster -> train -> save -> load-in-API run on *synthetic* data).
+- **Backend: 45 tests pass against a real MongoDB 8** (owner isolation, review workflow, SOS idempotency, geo queries, authenticated sockets, deviation -> alternatives -> arrival, new report -> safer-route offer). Without a database the suite runs 32 and skips the 13 DB tests.
+- The full chain (real AI service + real backend + mocked OpenStreetMap servers) was run end to end.
+- The map page (Leaflet) was run in a simulated browser: routes, stretch colours, heatmap under routes (not redrawn on GPS ticks), pins, attribution, tap-to-select.
 - Mobile: `tsc --noEmit` clean except 2 pre-existing template CSS-module errors.
 
-## Run it
-```bash
-# 1. AI service
-cd ai-service && pip install -r requirements.txt && python -m uvicorn app.main:app --port 8000
-# 2. Backend  (copy .env.example -> .env and fill MONGODB_URI + Firebase Admin keys + GEOCODER_USER_AGENT)
-cd backend && npm install && npm start
-# 3. Mobile   (copy .env.example -> .env; set EXPO_PUBLIC_API_URL to your PC's LAN IP for a real phone)
-cd mobile && npm install && npx expo install react-native-webview expo-sms && npx expo start
-```
-Note: Firebase packages in the mobile app require **Node >= 24.12**.
+## NOT verified (be honest in your report)
+- The app has never been run on a real phone/emulator or against real Firebase, OSRM, Nominatim or Overpass servers (my sandbox cannot reach them).
+- The CI workflow and `render.yaml` have not been executed.
+- ML accuracy: nothing is known until you train on a real dataset.
 
-## Still to do (not done yet)
-1. **Real dataset** (biggest item). Put a cleaned CSV at `ai-service/data/processed/incidents.csv`, then run the clustering and training scripts. Without it the app runs on sample data and says so.
-2. Run on a **real phone/emulator** and test: I could only typecheck and test the map page in a simulated browser. Expect small UI fixes. Run `npx expo install --fix` to pin native package versions.
-3. Create the Firebase project, MongoDB Atlas cluster, and set an admin: `db.users.updateOne({email:"you@x.com"},{$set:{role:"admin"}})` to review incidents (no admin UI yet).
-4. Photo uploads: photos are stored as local phone paths only (needs a free storage service such as Firebase Storage/Cloudinary).
-5. Police-station/hospital proximity feature (OpenStreetMap Overpass data) is not implemented.
-6. FCM push on the phone (expo-notifications + `PUT /api/auth/device-token`) is not wired in the app yet; contacts get SMS.
-7. Walking/auto profiles (public OSRM is car-only), a heatmap overlay using `/risk-grid`, deployment configs (render.yaml / netlify.toml / ecosystem.config.js still describe the old setup), and a rotated admin password if you ever reused one from the old `seedAdmin` files (that was in the *other* repo).
+## Still to do
+1. **A real dataset** (biggest item): `ai-service/data/processed/incidents.csv`, then the cleaning/clustering/training commands in `ai-service/README.md`. Cite its source.
+2. Create the Firebase project and MongoDB Atlas cluster; fill the three `.env` files; first run on a phone; `npx expo install --fix`.
+3. Run `fetch_facilities` for your city and add the resulting file.
+4. Photo evidence is still stored as local phone paths only (needs Firebase Storage/Cloudinary).
+5. Push notifications to contacts who also use the app (expo-notifications + `PUT /api/auth/device-token`) are not wired on the phone; contacts get an SMS.
+6. Walking mode (the public OSRM demo is car-only; self-host OSRM with a foot profile).

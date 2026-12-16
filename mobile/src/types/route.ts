@@ -54,6 +54,8 @@ export type RouteOption = {
   maxSegmentRisk?: number;
   highRiskExposureMeters?: number;
   dataCoverage?: number;
+  nearestPoliceMeters?: number;
+  policeStationsNearRoute?: number;
   utility?: number;
   isRecommended?: boolean;
 };
@@ -79,6 +81,19 @@ export type RouteAlternativesEvent = {
   recommendedRouteId: string;
   aiExplanation: string;
   routes: RouteOption[];
+};
+
+export type HeatmapData = {
+  id: string;
+  halfLat: number;
+  halfLng: number;
+  cells: Array<{
+    latitude: number;
+    longitude: number;
+    riskScore: number;
+    riskLevel: RouteRiskLevel;
+    hasData: boolean;
+  }>;
 };
 
 export type RiskUpdateEvent = {

@@ -85,6 +85,7 @@ class TrainingTable:
 def build_training_table(
     df: pd.DataFrame,
     hotspots: Optional[List[Dict]] = None,
+    facilities=None,
     label_threshold: float = 0.8,
     history_months: int = HISTORY_WINDOW_MONTHS,
     min_history_periods: int = 3,
@@ -137,7 +138,7 @@ def build_training_table(
                 neg = rng.choice(neg, size=min(room, len(neg)), replace=False)
                 idx = np.sort(np.concatenate([pos, neg]))
 
-            X = compute_point_features(lat_c[idx], lng_c[idx], hour, hist_set, hotspots)
+            X = compute_point_features(lat_c[idx], lng_c[idx], hour, hist_set, hotspots, facilities)
             rows_X.append(X)
             rows_y.append(y[idx])
             rows_meta.append(

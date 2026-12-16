@@ -22,6 +22,7 @@ export default function RootLayout() {
         <Stack.Screen name="register" />
         <Stack.Screen name="profile" />
         <Stack.Screen name="journey" />
+        <Stack.Screen name="review" />
       </Stack>
     </>
   );

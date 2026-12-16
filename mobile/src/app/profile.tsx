@@ -289,6 +289,14 @@ export default function ProfileScreen() {
               ) : (
                 <Text style={styles.userStatus}>Profile synced with backend</Text>
               )}
+              {profile?.role === 'admin' || profile?.role === 'responder' ? (
+                <Pressable
+                  style={[styles.signOutButton, { backgroundColor: '#087F6B', marginBottom: 10 }]}
+                  onPress={() => router.push('/review' as never)}
+                >
+                  <Text style={[styles.signOutButtonText, { color: '#FFFFFF' }]}>Review incident reports</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 style={styles.signOutButton}
                 onPress={handleSignOut}

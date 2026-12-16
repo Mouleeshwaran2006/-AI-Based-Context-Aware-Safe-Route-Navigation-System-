@@ -1,5 +1,5 @@
-# Everything in requirements.txt plus tools for the training / analysis pipeline
--r requirements.txt
+# Everything for the data-science pipeline (cleaning, clustering, training, tests)
+-r requirements-ml.txt
 pandas>=2.1.0
 pytest>=8.0.0
 httpx>=0.27.0

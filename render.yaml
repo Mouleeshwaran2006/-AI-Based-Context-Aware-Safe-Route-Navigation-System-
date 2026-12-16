@@ -1,0 +1,52 @@
+# Free-tier deployment on Render (https://render.com). Create a "Blueprint" from this repo.
+# Notes:
+#  - Free web services sleep when idle (first request after a pause is slow) and have no disk.
+#  - Public OSRM/Nominatim may rate-limit shared cloud IPs. For anything beyond a demo, self-host them.
+#  - Secrets marked `sync: false` are asked for in the Render dashboard; they are never stored in git.
+services:
+  - type: web
+    name: saferoute-ai
+    runtime: python
+    rootDir: ai-service
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: AI_SERVICE_API_KEY
+        generateValue: true
+
+  - type: web
+    name: saferoute-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_CLIENT_EMAIL
+        sync: false
+      - key: FIREBASE_PRIVATE_KEY
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false          # your web app origin(s), comma separated; native apps need nothing
+      - key: AI_SERVICE_URL
+        sync: false          # e.g. https://saferoute-ai.onrender.com
+      - key: AI_SERVICE_API_KEY
+        fromService:
+          type: web
+          name: saferoute-ai
+          envVarKey: AI_SERVICE_API_KEY
+      - key: GEOCODER_USER_AGENT
+        sync: false          # REQUIRED by Nominatim policy: "AppName/1.0 (you@example.com)"
+      - key: GEOCODER_CONTACT_EMAIL
+        sync: false

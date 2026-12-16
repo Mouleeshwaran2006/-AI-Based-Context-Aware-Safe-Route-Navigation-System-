@@ -137,10 +137,21 @@ const locationUpdate = z.object({
   accuracy: z.number().min(0).max(100000).optional(),
 });
 
+const heatmapQuery = z
+  .object({
+    minLat: z.coerce.number().min(-90).max(90),
+    maxLat: z.coerce.number().min(-90).max(90),
+    minLng: z.coerce.number().min(-180).max(180),
+    maxLng: z.coerce.number().min(-180).max(180),
+    stepMeters: z.coerce.number().min(100).max(3000).default(300),
+    hour: z.coerce.number().int().min(0).max(23).optional(),
+  })
+  .refine((v) => v.minLat < v.maxLat && v.minLng < v.maxLng, "bounding box is empty");
+
 const idParam = z.object({ id: objectId });
 
 module.exports = {
   routesRequest, geocodeQuery, journeyCreate, journeyUpdate, feedbackCreate, listQuery,
   incidentCreate, incidentReview, sosCreate, sosUpdate, contactCreate, contactUpdate,
-  authSync, deviceToken, locationUpdate, idParam, INCIDENT_CATEGORIES,
+  authSync, deviceToken, locationUpdate, heatmapQuery, idParam, INCIDENT_CATEGORIES,
 };
