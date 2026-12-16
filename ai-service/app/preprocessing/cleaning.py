@@ -86,7 +86,8 @@ def clean_dataframe(
     else:
         df["severity"] = float("nan")
     filled = df["severity"].isna()
-    df.loc[filled, "severity"] = df.loc[filled, "category"].map(DEFAULT_SEVERITY).fillna(2)
+    if filled.any():
+        df.loc[filled, "severity"] = df.loc[filled, "category"].map(DEFAULT_SEVERITY).fillna(2)
     report["severity_filled_from_category_default"] = int(filled.sum())
     df["severity"] = df["severity"].round().clip(1, 5).astype(int)
 
