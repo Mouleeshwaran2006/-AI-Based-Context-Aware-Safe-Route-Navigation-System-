@@ -12,8 +12,8 @@ import {
   Vibration,
   View,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
+import { useKeepAwake } from 'expo-keep-awake';
 import { useRouter } from 'expo-router';
 import BottomNavigation from '../components/common/BottomNavigation';
 import RouteMap from '../components/map/RouteMap';
@@ -26,9 +26,12 @@ import {
   updateJourney,
   withCoordinates,
 } from '../services/routes';
+import { dataNotice } from '../services/dataNotice';
 import { getJourneySession } from '../services/journeySession';
 import { getRiskLabel } from '../services/safety';
 import { confirmAndSendSos } from '../services/sos';
+import { uploadPhoto } from '../services/photos';
+import { pickPhoto } from '../services/pickPhoto';
 import { formatDistance, formatDuration, haversineMeters, resamplePath } from '../utils/geo';
 import type {
   Coordinate,
@@ -55,6 +58,8 @@ const REASON_TEXT: Record<RouteAlternativesEvent['reason'], string> = {
 export default function JourneyScreen() {
   const router = useRouter();
   const session = useMemo(() => getJourneySession(), []);
+  // GPS tracking runs in the foreground, so keep the screen on while navigating
+  useKeepAwake();
 
   const [route, setRoute] = useState<RouteOption | null>(session?.route ?? null);
   const [isActive, setIsActive] = useState(true);
@@ -81,6 +86,7 @@ export default function JourneyScreen() {
   const [feedbackCondition, setFeedbackCondition] = useState<'good' | 'moderate' | 'poor'>('good');
   const [feedbackComment, setFeedbackComment] = useState('');
   const [feedbackMedia, setFeedbackMedia] = useState<string | null>(null);
+  const [feedbackMediaB64, setFeedbackMediaB64] = useState<string | null>(null);
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
 
   // Historical data
@@ -234,6 +240,7 @@ export default function JourneyScreen() {
         const response = await createJourney({
           source: { ...session.origin, address: session.originLabel },
           destination: { ...session.destination, address: session.destinationLabel },
+          travelMode: session.travelMode,
           selectedRouteId: r.id,
           routeName: r.name,
           safetyScore: r.safetyScore,
@@ -369,57 +376,16 @@ export default function JourneyScreen() {
     setOfferRoutes([]);
   };
 
-  /**
-   * Request media permissions and pick a photo or video of the road condition or incident.
-   */
-  const handlePickImage = async () => {
-    try {
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert(
-          'Photo Access Needed',
-          'Please allow access to your photos so you can attach road condition or incident images.',
-        );
-        return;
-      }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images', 'videos'],
-        allowsEditing: true,
-        quality: 0.7,
-      });
-      if (!result.canceled && result.assets?.[0]?.uri) {
-        setFeedbackMedia(result.assets[0].uri);
-      }
-    } catch (err) {
-      console.warn('Image picker error:', err);
+  /** Choose or take ONE photo (images only; the server strips location data and reviews it first). */
+  const attachPhoto = async (source: 'camera' | 'library') => {
+    const picked = await pickPhoto(source);
+    if (picked) {
+      setFeedbackMedia(picked.uri);
+      setFeedbackMediaB64(picked.base64);
     }
   };
-
-  /**
-   * Capture live incident photo using device camera.
-   */
-  const handleCaptureImage = async () => {
-    try {
-      const { status } = await ImagePicker.requestCameraPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert(
-          'Camera Access Needed',
-          'Please allow camera access to take a photo of the road incident.',
-        );
-        return;
-      }
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images', 'videos'],
-        allowsEditing: true,
-        quality: 0.7,
-      });
-      if (!result.canceled && result.assets?.[0]?.uri) {
-        setFeedbackMedia(result.assets[0].uri);
-      }
-    } catch (err) {
-      console.warn('Camera capture error:', err);
-    }
-  };
+  const handlePickImage = () => attachPhoto('library');
+  const handleCaptureImage = () => attachPhoto('camera');
 
   /**
    * Saves the road feedback. Failure is shown honestly: nothing is "logged locally".
@@ -443,15 +409,29 @@ export default function JourneyScreen() {
         crowdLevel: feedbackCondition === 'poor' ? 'isolated' : 'moderate',
         tags: [feedbackLighting, feedbackCondition],
         comment: feedbackComment.trim() || undefined,
-        mediaUri: feedbackMedia || undefined,
-        photos: feedbackMedia ? [feedbackMedia] : [],
+        // The photo itself is uploaded separately (below); a phone file path is useless to the server
         location: position,
       });
       if (response?.feedback) setRecentFeedbacks((prev) => [response.feedback, ...prev]);
-      setLastSavedNotice(`Thanks! Your feedback for ${feedbackRoadName || 'this road'} was saved.`);
+      let photoNote = '';
+      if (feedbackMediaB64) {
+        try {
+          await uploadPhoto({
+            base64: feedbackMediaB64,
+            location: position,
+            roadName: feedbackRoadName || undefined,
+            caption: feedbackComment.trim() || undefined,
+          });
+          photoNote = ' Your photo will appear on the map after review.';
+        } catch (photoError) {
+          photoNote = ` Feedback saved, but the photo was not sent: ${photoError instanceof Error ? photoError.message : 'try again later'}.`;
+        }
+      }
+      setLastSavedNotice(`Thanks! Your feedback for ${feedbackRoadName || 'this road'} was saved.${photoNote}`);
       setFeedbackModalVisible(false);
       setFeedbackComment('');
       setFeedbackMedia(null);
+      setFeedbackMediaB64(null);
     } catch (error) {
       Alert.alert(
         'Feedback was not saved',
@@ -496,7 +476,6 @@ export default function JourneyScreen() {
   ];
   const mapSelected = offer && offerSelectedId ? `alt-${offerSelectedId}` : route.id;
   const scoreText = route.safetyScore === null ? 'Not available' : `${route.safetyScore}/100`;
-  const dataKind = session.aiStatus?.dataProvenance;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -633,10 +612,8 @@ export default function JourneyScreen() {
           {route.warnings?.map((warning) => (
             <Text key={warning} style={extra.warningLine}>• {warning}</Text>
           ))}
-          {dataKind?.kind === 'seed' ? (
-            <Text style={extra.dataNote}>
-              Scores use illustrative sample data, not official crime statistics.
-            </Text>
+          {dataNotice(session.aiStatus) ? (
+            <Text style={extra.dataNote}>{dataNotice(session.aiStatus)}</Text>
           ) : null}
         </View>
 
@@ -826,7 +803,7 @@ export default function JourneyScreen() {
                 style={styles.mediaButton}
                 onPress={handlePickImage}
               >
-                <Text style={styles.mediaButtonText}>🖼️ Choose Photo/Video</Text>
+                <Text style={styles.mediaButtonText}>🖼️ Choose Photo</Text>
               </Pressable>
             </View>
 
@@ -841,7 +818,10 @@ export default function JourneyScreen() {
                     Attached: {feedbackMedia.split('/').pop() || 'evidence.jpg'}
                   </Text>
                   <Pressable
-                    onPress={() => setFeedbackMedia(null)}
+                    onPress={() => {
+                      setFeedbackMedia(null);
+                      setFeedbackMediaB64(null);
+                    }}
                     style={styles.removeMediaButton}
                   >
                     <Text style={styles.removeMediaText}>✕ Remove</Text>

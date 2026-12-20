@@ -145,3 +145,51 @@ def test_csv_dataset_is_preferred_and_bad_rows_dropped(tmp_path):
     assert prov["kind"] == "dataset" and prov["records"] == 2 and prov["droppedRows"] == 2
     assert records[0]["hour"] == 21 and records[0]["time_slot"] == "night"
     assert records[1]["severity"] == 2  # filled from category default
+
+
+def test_walking_weights_lighting_and_night_more_than_driving():
+    records = [
+        rec(1, 13.0600, 80.2650, "poor_lighting", 4, hour=22),
+        rec(2, 13.0601, 80.2652, "isolated_stretch", 4, hour=22),
+    ]
+    m = RuleBasedRiskModel(IncidentSet.from_records(records))
+    r = {"id": "x", "name": "X", "durationSeconds": 600, "coordinates": straight(0.0)}
+    drive = assess_route(m, r, hour=23, mode="DRIVE")
+    walk = assess_route(m, r, hour=23, mode="WALK")
+    assert walk["riskScore"] > drive["riskScore"]
+
+
+def test_walking_discounts_vehicle_crash_blackspots():
+    m = RuleBasedRiskModel(IncidentSet.from_records([rec(1, 13.0600, 80.2650, "accident_blackspot", 4, hour=14)]))
+    r = {"id": "x", "name": "X", "durationSeconds": 600, "coordinates": straight(0.0)}
+    assert assess_route(m, r, hour=14, mode="WALK")["riskScore"] <= assess_route(m, r, hour=14, mode="DRIVE")["riskScore"]
+
+
+def test_driving_is_the_default_mode_and_unchanged(model):
+    r = route("bad", 0.0, 600)
+    assert assess_route(model, r, hour=22)["riskScore"] == assess_route(model, r, hour=22, mode="DRIVE")["riskScore"]
+
+
+def test_approximate_locations_spread_wider_and_cannot_out_shout_precise_ones():
+    precise = normalise_record({"id": "p", "latitude": 13.0600, "longitude": 80.2650, "category": "harassment", "severity": 5, "hour": 22, "precision_m": 100}, 0, "t")
+    vague = normalise_record({"id": "v", "latitude": 13.0600, "longitude": 80.2650, "category": "harassment", "severity": 5, "hour": 22, "precision_m": 1500}, 0, "t")
+    mp = RuleBasedRiskModel(IncidentSet.from_records([precise]))
+    mv = RuleBasedRiskModel(IncidentSet.from_records([vague]))
+    at_spot = np.array([13.0600]), np.array([80.2650])
+    far = np.array([13.0600]), np.array([80.2650 + 0.012])  # ~1.3 km east
+
+    assert mp.score_points(*at_spot, 22.0)["risk"][0] > mv.score_points(*at_spot, 22.0)["risk"][0]
+    assert mv.score_points(*far, 22.0)["risk"][0] > mp.score_points(*far, 22.0)["risk"][0]
+    # the vague report still counts as "data here" 2 km away, the precise one does not
+    assert mv.score_points(np.array([13.0600]), np.array([80.2650 + 0.018]), 22.0)["has_data"][0]
+    assert not mp.score_points(np.array([13.0600]), np.array([80.2650 + 0.018]), 22.0)["has_data"][0]
+
+
+def test_vague_incident_warning_says_the_location_is_approximate():
+    vague = normalise_record({"id": "v", "latitude": 13.0600, "longitude": 80.2650, "category": "harassment", "severity": 5, "hour": 22, "precision_m": 1200, "area": "Koyambedu"}, 0, "t")
+    out = assess_route(RuleBasedRiskModel(IncidentSet.from_records([vague])), {"id": "r", "name": "R", "durationSeconds": 600, "coordinates": straight(0.004)}, 22)
+    assert any("approximate" in w for w in out["warnings"])
+
+
+def test_default_precision_is_unchanged_for_existing_data(model):
+    assert float(model.incidents.sigma.min()) == float(model.incidents.sigma.max())

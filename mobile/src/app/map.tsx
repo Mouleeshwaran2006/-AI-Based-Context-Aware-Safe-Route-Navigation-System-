@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Image,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -21,10 +22,14 @@ import {
   getHistoricalIncidents,
   searchDestination,
 } from '../services/routes';
+import { dataLabel, dataNotice } from '../services/dataNotice';
 import { setJourneySession } from '../services/journeySession';
 import { getHeatmap } from '../services/routes';
+import PhotoViewer from '../components/photos/PhotoViewer';
+import { absoluteUrl, getPhotosAlongRoute, type RoutePhoto } from '../services/photos';
 import { getRiskLabel } from '../services/safety';
 import type {
+  TravelMode,
   HeatmapData,
   AiStatus,
   Coordinate,
@@ -108,6 +113,9 @@ export default function MapScreen() {
 
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [travelMode, setTravelMode] = useState<TravelMode>('DRIVE');
+  const [routePhotos, setRoutePhotos] = useState<RoutePhoto[]>([]);
+  const [openPhoto, setOpenPhoto] = useState<RoutePhoto | null>(null);
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [heatmap, setHeatmap] = useState<HeatmapData | null>(null);
   const [heatmapNote, setHeatmapNote] = useState<string | null>(null);
@@ -139,7 +147,7 @@ export default function MapScreen() {
     }
     let cancelled = false;
     setHeatmapNote(null);
-    getHeatmap([origin, destination])
+    getHeatmap([origin, destination], undefined, travelMode)
       .then((data) => {
         if (!cancelled) setHeatmap(data);
       })
@@ -151,7 +159,34 @@ export default function MapScreen() {
     return () => {
       cancelled = true;
     };
-  }, [showHeatmap, origin, destination]);
+  }, [showHeatmap, origin, destination, travelMode]);
+
+  // Community photos along the selected route (approved by reviewers); optional enrichment
+  useEffect(() => {
+    const selected = routes.find((r) => r.id === selectedRouteId);
+    if (!selected?.encodedPolyline) {
+      setRoutePhotos([]);
+      return;
+    }
+    let cancelled = false;
+    getPhotosAlongRoute(selected.encodedPolyline)
+      .then((photos) => {
+        if (!cancelled) setRoutePhotos(photos);
+      })
+      .catch(() => {
+        if (!cancelled) setRoutePhotos([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [routes, selectedRouteId]);
+
+  const changeTravelMode = (mode: TravelMode) => {
+    if (mode === travelMode) return;
+    setTravelMode(mode);
+    setHeatmap(null);
+    if (origin && destination) void handleCalculateRoutes(mode);
+  };
 
   /** Home screen hand-off: geocode both addresses (free OpenStreetMap search), then plan routes. */
   const searchAndCalculate = async (fromText: string, toText: string) => {
@@ -168,7 +203,7 @@ export default function MapScreen() {
       setDestination(to.coordinate);
       setFormattedDestination(to.formattedAddress);
       setDestinationQuery(to.formattedAddress);
-      const result = await calculateRoutes({ origin: from.coordinate, destination: to.coordinate, mode: 'ALL' }, token);
+      const result = await calculateRoutes({ origin: from.coordinate, destination: to.coordinate, mode: 'ALL', travelMode }, token);
       setRoutes(result.routes);
       setAiExplanation(result.aiExplanation);
       setAiStatus(result.aiStatus);
@@ -260,7 +295,8 @@ export default function MapScreen() {
     }
   };
 
-  const handleCalculateRoutes = async () => {
+  const handleCalculateRoutes = async (modeOverride?: TravelMode) => {
+    const mode = modeOverride ?? travelMode;
     if (!origin) {
       setErrorMessage('Set your starting point before searching for routes.');
       return;
@@ -276,7 +312,7 @@ export default function MapScreen() {
     try {
       const token = currentUser ? await currentUser.getIdToken() : undefined;
       const result = await calculateRoutes(
-        { origin, destination, mode: 'ALL' },
+        { origin, destination, mode: 'ALL', travelMode: mode },
         token,
       );
       setRoutes(result.routes);
@@ -321,6 +357,7 @@ export default function MapScreen() {
 
     // The journey screen reads the full route (geometry, steps, safety details) from memory
     setJourneySession({
+      travelMode,
       route,
       origin,
       destination,
@@ -369,8 +406,30 @@ export default function MapScreen() {
           selectedRouteId={selectedRouteId}
           onRouteSelect={setSelectedRouteId}
           heatmap={heatmap}
+          photos={routePhotos}
+          onPhotoSelect={(id) => setOpenPhoto(routePhotos.find((p) => p._id === id) ?? null)}
         />
       </View>
+
+      <View style={styles.modeRow}>
+        {(['DRIVE', 'WALK'] as TravelMode[]).map((mode) => (
+          <Pressable
+            key={mode}
+            style={[styles.modeChip, travelMode === mode && styles.modeChipOn]}
+            onPress={() => changeTravelMode(mode)}
+          >
+            <Text style={[styles.modeText, travelMode === mode && styles.modeTextOn]}>
+              {mode === 'DRIVE' ? '🚗 Drive' : '🚶 Walk'}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      {travelMode === 'WALK' ? (
+        <Text style={styles.walkNote}>
+          Walking routes use OpenStreetMap footpaths, which can be incomplete in some areas. Prefer
+          well-lit main roads and check the photos on the route.
+        </Text>
+      ) : null}
 
       <View style={styles.heatRow}>
         <Pressable
@@ -465,7 +524,7 @@ export default function MapScreen() {
             styles.primaryButton,
             (loadingRoutes || !origin || !destination) && styles.disabled,
           ]}
-          onPress={handleCalculateRoutes}
+          onPress={() => void handleCalculateRoutes()}
           disabled={loadingRoutes || !origin || !destination}
         >
           <Text style={styles.primaryButtonText}>
@@ -544,25 +603,35 @@ export default function MapScreen() {
           <View style={styles.aiRecommendationCard}>
             <View style={styles.aiHeaderRow}>
               <Text style={styles.aiBadge}>🤖 SAFETY ASSESSMENT</Text>
-              <Text style={styles.aiSubBadge}>
-                {!aiStatus?.available
-                  ? 'Unavailable'
-                  : aiStatus.dataProvenance?.kind === 'seed'
-                  ? 'Sample data'
-                  : 'Dataset'}
-              </Text>
+              <Text style={styles.aiSubBadge}>{dataLabel(aiStatus)}</Text>
             </View>
             <Text style={styles.aiExplanationText}>{aiExplanation}</Text>
-            {aiStatus?.available && aiStatus.dataProvenance?.kind === 'seed' ? (
-              <Text style={styles.aiExplanationText}>
-                Scores use illustrative sample data, not official crime statistics, and are estimates
-                rather than guarantees.
-              </Text>
+            {dataNotice(aiStatus) ? (
+              <Text style={styles.aiExplanationText}>{dataNotice(aiStatus)}</Text>
             ) : null}
           </View>
         ) : null}
 
         {/* Route Alternatives Selection List */}
+        {routePhotos.length > 0 ? (
+          <View style={styles.photoStrip}>
+            <Text style={styles.photoStripTitle}>📷 Photos along this route ({routePhotos.length})</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {routePhotos.map((photo) => (
+                <Pressable key={photo._id} onPress={() => setOpenPhoto(photo)} style={styles.photoThumbWrap}>
+                  <Image source={{ uri: absoluteUrl(photo.thumbUrl) }} style={styles.photoThumb} />
+                  <Text style={styles.photoThumbLabel} numberOfLines={1}>
+                    {photo.roadName || 'Road photo'}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Text style={styles.photoStripNote}>
+              Shared by the community and reviewed before showing. Conditions may have changed.
+            </Text>
+          </View>
+        ) : null}
+
         {routes.length > 0 ? (
           <View style={styles.routeList}>
             <Text style={styles.routeListHeading}>Route alternatives</Text>
@@ -640,6 +709,7 @@ export default function MapScreen() {
       </ScrollView>
 
       <BottomNavigation />
+      <PhotoViewer photo={openPhoto} onClose={() => setOpenPhoto(null)} />
     </SafeAreaView>
   );
 }
@@ -682,6 +752,18 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontSize: 12,
   },
+  modeRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingTop: 10 },
+  modeChip: { borderRadius: 18, borderWidth: 1, borderColor: '#CFE0D9', paddingVertical: 8, paddingHorizontal: 16, backgroundColor: '#FFFFFF' },
+  modeChipOn: { backgroundColor: '#087F6B', borderColor: '#087F6B' },
+  modeText: { color: '#183D34', fontWeight: '800', fontSize: 13 },
+  modeTextOn: { color: '#FFFFFF' },
+  walkNote: { color: '#7A4B00', fontSize: 11, lineHeight: 16, paddingHorizontal: 20, paddingTop: 6 },
+  photoStrip: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: '#E0E9E5' },
+  photoStripTitle: { color: '#183D34', fontWeight: '900', fontSize: 14, marginBottom: 10 },
+  photoThumbWrap: { marginRight: 10, width: 108 },
+  photoThumb: { width: 108, height: 80, borderRadius: 10, backgroundColor: '#EAF2EF' },
+  photoThumbLabel: { color: '#3C5A52', fontSize: 11, marginTop: 4 },
+  photoStripNote: { color: '#82918A', fontSize: 10, marginTop: 8, fontStyle: 'italic' },
   heatRow: { paddingHorizontal: 20, paddingTop: 10, gap: 6 },
   heatChip: { alignSelf: 'flex-start', borderRadius: 18, borderWidth: 1, borderColor: '#CFE0D9', paddingVertical: 8, paddingHorizontal: 14, backgroundColor: '#FFFFFF' },
   heatChipOn: { backgroundColor: '#183D34', borderColor: '#183D34' },

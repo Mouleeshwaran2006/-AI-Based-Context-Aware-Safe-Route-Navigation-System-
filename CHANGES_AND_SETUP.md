@@ -39,22 +39,42 @@ Fair-use note: the public OSRM and Nominatim servers are for demos and student p
 - Fabricated UI text removed (e.g. the "Good lighting and visibility reported" default on feedback with no comment).
 - `render.yaml` (free-tier deployment of both services), `.github/workflows/ci.yml` (runs all tests on every push), stale Google-Maps READMEs rewritten, lean `requirements.txt` (ML packages split into `requirements-ml.txt`).
 
+## 8. Fifth pass: news-based data collection (2025-2026)
+- **Toolkit** (`ai-service/training/news_*.py`, guide: `docs/NEWS_DATA_GUIDE.md`): `news_collect` reads publisher feeds (The Hindu, Times of India, DT Next verified; YouTube/TV channel feeds and an optional Google News month-by-month backfill supported) -> candidates with suggested category/area (English + Tamil) -> **a person reviews every article** -> `news_build` validates, geocodes at the precision actually known, protects sensitive reports (area-level only), merges duplicates, and writes the dataset plus a dataset card -> `news_agreement` measures reviewer agreement (Cohen's kappa).
+- **Safety rules built in**: robots.txt honoured, headlines/links only (no article text), no names, possible duplicates are flagged not deleted, a lookup outage stops the build instead of writing an empty dataset, existing datasets are never overwritten without `--force`.
+- **The AI model now understands approximate locations** (vague reports spread wider and count less per point; routes show "location is approximate"); provenance flows to the app, which labels the data "Media reports" with an honest caveat.
+- 25 new tests (AI service now 66, backend 60 with a database).
+
+## 7. Fourth pass (after you set up Firebase and Atlas)
+Built on top of your `main` (including your severity fix and the WebView pin).
+- **Phone-build readiness**: location/camera/photo permission texts (iOS needs them), exact Android permissions (microphone explicitly removed), iOS bundle id, proper app name/scheme (`saferoute`), `eas.json` build profiles, `expo-dev-client`, screen stays awake while navigating.
+- Push setup skips itself cleanly in Android Expo Go (otherwise the library prints a large error).
+- TypeScript is now fully clean (0 errors); CI also type-checks the mobile app.
+- New docs: `docs/DEPLOYMENT.md` (Render + EAS + acceptance test + privacy checklist) and `docs/PROJECT_REPORT_GUIDE.md` (architecture diagram, techniques, tests, evaluation, limitations/ethics).
+
+## 6. Third pass: walking, photos on the map, push, data tooling
+- **Walking mode** (Drive/Walk toggle). The public OSRM demo only routes cars and silently returns car routes for walking, so walking uses OSM's FOSSGIS foot server (`OSRM_FOOT_BASE_URL`). The AI model weights hazards for pedestrians (lighting, isolated stretches and pedestrian hazards count more, vehicle crash blackspots less, night raises risk more). Live monitoring keeps the mode when it looks for alternatives.
+- **Community photos on the map** (what you asked for in item 4). Users take or choose a photo (Safety screen, or inside the turn-feedback popup). The server re-encodes it, applies rotation and **strips all metadata (GPS, device, text)**, and stores it in MongoDB (free tier, no card; Firebase Storage now needs a paid plan). Photos start *pending*; after a reviewer approves, they appear as camera pins on the route map and in a "Photos along this route" strip; tapping opens the photo with a "Report this photo" button (3 independent reports hide it again). Limits: 20 uploads/day per user, global cap.
+- **Push notifications**: the phone registers an Expo push token after sign-in; SOS pushes to contacts who saved the same phone number in their app profile; dead tokens are cleaned up; SMS fallback always remains.
+- **Setup helpers**: `npm run check-env` (tests MongoDB, Firebase key, AI service, car+foot routing, address search and says how to fix each) and `docs/SETUP_GUIDE.md`.
+- **Facilities**: `fetch_facilities --city chennai` presets and import of official CSV/KML station lists.
+- **Data**: `docs/DATA_SOURCES.md` (what public data exists and what it cannot do) and `training/import_open_data.py` to validate the ML pipeline on a real open dataset.
+
 ## Verified here
-- **AI service: 30 pytest tests pass** (incl. a full clean -> cluster -> train -> save -> load-in-API run on *synthetic* data).
-- **Backend: 45 tests pass against a real MongoDB 8** (owner isolation, review workflow, SOS idempotency, geo queries, authenticated sockets, deviation -> alternatives -> arrival, new report -> safer-route offer). Without a database the suite runs 32 and skips the 13 DB tests.
-- The full chain (real AI service + real backend + mocked OpenStreetMap servers) was run end to end.
-- The map page (Leaflet) was run in a simulated browser: routes, stretch colours, heatmap under routes (not redrawn on GPS ticks), pins, attribution, tap-to-select.
-- Mobile: `tsc --noEmit` clean except 2 pre-existing template CSS-module errors.
+- **AI service: 41 pytest tests pass** (incl. a full clean -> cluster -> train -> save -> load-in-API run on *synthetic* data).
+- **Backend: 59 tests pass against a real MongoDB 8** (owner isolation, review workflow, SOS + push with a mock Expo server, photo upload/processing/moderation with real image files, geo queries, authenticated sockets, deviation -> alternatives -> arrival). 37 of them run with no database.
+- `check-env` was run against six good/broken configurations.
+- The map page (Leaflet) was run in a simulated browser: routes, stretch colours, heatmap, camera pins (tap opens a photo, not redrawn on GPS ticks).
+- Mobile: `tsc --noEmit` is clean (0 errors); it caught a real bug during an earlier pass. Expo config was resolved offline and the generated iOS/Android permissions inspected.
 
-## NOT verified (be honest in your report)
-- The app has never been run on a real phone/emulator or against real Firebase, OSRM, Nominatim or Overpass servers (my sandbox cannot reach them).
+## NOT verified (say so in your report)
+- The app has never run on a phone/emulator or against real Firebase, OSRM, FOSSGIS, Nominatim or Overpass servers (my sandbox cannot reach them), nor has push been delivered to a real device.
 - The CI workflow and `render.yaml` have not been executed.
-- ML accuracy: nothing is known until you train on a real dataset.
+- ML accuracy is unknown until real data exists (see `docs/DATA_SOURCES.md`).
 
-## Still to do
-1. **A real dataset** (biggest item): `ai-service/data/processed/incidents.csv`, then the cleaning/clustering/training commands in `ai-service/README.md`. Cite its source.
-2. Create the Firebase project and MongoDB Atlas cluster; fill the three `.env` files; first run on a phone; `npx expo install --fix`.
-3. Run `fetch_facilities` for your city and add the resulting file.
-4. Photo evidence is still stored as local phone paths only (needs Firebase Storage/Cloudinary).
-5. Push notifications to contacts who also use the app (expo-notifications + `PUT /api/auth/device-token`) are not wired on the phone; contacts get an SMS.
-6. Walking mode (the public OSRM demo is car-only; self-host OSRM with a foot profile).
+## Still to do (needs you)
+1. Create the Firebase project and Atlas cluster and fill the `.env` files (`docs/SETUP_GUIDE.md`), then `npx expo install --fix` and a first run on a phone.
+2. Run `fetch_facilities --city chennai` once (needs internet).
+3. Decide how to get street-level data (`docs/DATA_SOURCES.md`): audits with the app, an RTI request, and/or validating on open data from another city.
+4. Push on a real phone needs a development build (not Expo Go) and, on iPhone, a paid Apple account.
+5. Self-host OSRM if you outgrow the public servers.

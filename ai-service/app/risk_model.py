@@ -23,7 +23,9 @@ import numpy as np
 
 from app import config
 from app.features import (
+    NIGHT_AMPLIFIER,
     SAFE_CATEGORY,
+    WALK_CATEGORY_MULTIPLIER,
     category_weight,
     gaussian_kernel,
     night_factor,
@@ -50,12 +52,15 @@ class IncidentSet:
     records: List[Dict[str, Any]] = field(default_factory=list)
     base_weight: Optional[np.ndarray] = None  # category weight * trust (no recency); used by ML features
     days: Optional[np.ndarray] = None         # days since 1970-01-01, NaN when unknown
+    sigma: Optional[np.ndarray] = None        # location uncertainty (kernel width, metres)
 
     def __post_init__(self) -> None:
         if self.base_weight is None:
             self.base_weight = self.weight.copy()
         if self.days is None:
             self.days = np.full(len(self.ids), np.nan)
+        if self.sigma is None:
+            self.sigma = np.full(len(self.ids), config.KERNEL_SIGMA_M)
 
     @property
     def size(self) -> int:
@@ -64,7 +69,7 @@ class IncidentSet:
     @classmethod
     def empty(cls) -> "IncidentSet":
         z = np.zeros(0)
-        return cls([], z, z, z, z, z, np.zeros(0, dtype=bool), [], z, z)
+        return cls([], z, z, z, z, z, np.zeros(0, dtype=bool), [], z, z, z)
 
     @classmethod
     def from_records(
@@ -78,7 +83,7 @@ class IncidentSet:
         dates = [date.fromisoformat(r["occurred_date"]) for r in records if r.get("occurred_date")]
         ref = reference or (max(dates) if dates else date.today())
 
-        weights, base_weights, slots, safe, days = [], [], [], [], []
+        weights, base_weights, slots, safe, days, sigmas = [], [], [], [], [], []
         epoch = date(1970, 1, 1)
         for r in records:
             recency = 1.0
@@ -88,7 +93,11 @@ class IncidentSet:
                 age = max(0, (ref - d).days)
                 recency = max(0.3, 0.5 ** (age / half_life_days))
                 day = float((d - epoch).days)
-            base = category_weight(r["category"]) * float(r.get("trust", 1.0))
+            # An incident known only to "somewhere in this area" spreads over a wider kernel, and its
+            # weight is scaled down so a vague report cannot out-shout a precise one
+            sigma = max(config.KERNEL_SIGMA_M, float(r.get("precision_m") or 0.0))
+            base = category_weight(r["category"]) * float(r.get("trust", 1.0)) * (config.KERNEL_SIGMA_M / sigma)
+            sigmas.append(sigma)
             base_weights.append(base)
             weights.append(base * recency)
             days.append(day)
@@ -106,6 +115,7 @@ class IncidentSet:
             records=list(records),
             base_weight=np.array(base_weights, dtype=float),
             days=np.array(days, dtype=float),
+            sigma=np.array(sigmas, dtype=float),
         )
 
     def subset(self, mask: np.ndarray) -> "IncidentSet":
@@ -121,6 +131,7 @@ class IncidentSet:
             records=[self.records[i] for i in idx] if self.records else [],
             base_weight=self.base_weight[idx],
             days=self.days[idx],
+            sigma=self.sigma[idx],
         )
 
     def concat(self, other: "IncidentSet") -> "IncidentSet":
@@ -139,6 +150,7 @@ class IncidentSet:
             records=self.records + other.records,
             base_weight=np.concatenate([self.base_weight, other.base_weight]),
             days=np.concatenate([self.days, other.days]),
+            sigma=np.concatenate([self.sigma, other.sigma]),
         )
 
 
@@ -243,18 +255,20 @@ class RuleBasedRiskModel:
         return clone
 
     # -- core scoring --------------------------------------------------------
-    def score_points(self, lats: np.ndarray, lngs: np.ndarray, hour: float) -> Dict[str, np.ndarray]:
+    def score_points(self, lats: np.ndarray, lngs: np.ndarray, hour: float, mode: str = "DRIVE") -> Dict[str, np.ndarray]:
         inc = self.incidents
         n = len(lats)
         risk = np.empty(n)
         has_data = np.zeros(n, dtype=bool)
         contributions = np.zeros(inc.size)
         min_dist = np.full(inc.size, np.inf)
-        amp = 1.0 + 0.5 * night_factor(hour)
+        amp = 1.0 + NIGHT_AMPLIFIER.get(mode, 0.5) * night_factor(hour)
 
         if inc.size:
             t_rel = time_relevance(hour, inc.slot_hour)
             w = inc.weight * (inc.severity / 5.0) * t_rel
+            if mode == "WALK" and inc.records:
+                w = w * np.array([WALK_CATEGORY_MULTIPLIER.get(r["category"], 1.0) for r in inc.records])
             haz_mask = ~inc.is_safe
             safe_mask = inc.is_safe
 
@@ -265,9 +279,10 @@ class RuleBasedRiskModel:
 
             if inc.size:
                 d = distance_matrix_m(lats[sl], lngs[sl], inc.lat, inc.lng)
-                has_data[sl] = (d <= config.DATA_COVERAGE_RADIUS_M).any(axis=1)
-                near = d <= config.SEARCH_RADIUS_M
-                k = gaussian_kernel(d, config.KERNEL_SIGMA_M) * near
+                sig = inc.sigma[None, :]
+                has_data[sl] = (d <= np.maximum(config.DATA_COVERAGE_RADIUS_M, 1.5 * sig)).any(axis=1)
+                near = d <= np.maximum(config.SEARCH_RADIUS_M, 2.5 * sig)
+                k = gaussian_kernel(d, sig) * near
                 contrib = k * w[None, :] * haz_mask[None, :]
                 hazard = contrib.sum(axis=1)
                 contributions += contrib.sum(axis=0)
@@ -344,10 +359,10 @@ def _display_chunks(segs: Dict[str, np.ndarray], seg_risk: np.ndarray, max_chunk
     return chunks
 
 
-def assess_route(model: RuleBasedRiskModel, route: Dict[str, Any], hour: float) -> Dict[str, Any]:
+def assess_route(model: RuleBasedRiskModel, route: Dict[str, Any], hour: float, mode: str = "DRIVE") -> Dict[str, Any]:
     coords = [(c["latitude"], c["longitude"]) for c in route.get("coordinates", [])]
     segs = segment_route(coords, config.SEGMENT_LENGTH_M)
-    scored = model.score_points(segs["mid"][:, 0], segs["mid"][:, 1], hour)
+    scored = model.score_points(segs["mid"][:, 0], segs["mid"][:, 1], hour, mode)
     agg = aggregate_route_risk(scored["risk"], segs["length"])
 
     risk_score = round(agg["route_risk"] * 100)
@@ -355,7 +370,7 @@ def assess_route(model: RuleBasedRiskModel, route: Dict[str, Any], hour: float) 
     coverage = float(scored["has_data"].mean())
 
     inc = model.incidents
-    near_ids = np.where((scored["min_dist"] <= 300.0) & (scored["contributions"] > 0))[0]
+    near_ids = np.where((scored["min_dist"] <= np.maximum(300.0, inc.sigma)) & (scored["contributions"] > 0))[0]
     near_ids = near_ids[np.argsort(-scored["contributions"][near_ids])]
     hotspots, warnings = [], []
     for idx in near_ids[:8]:
@@ -375,7 +390,8 @@ def assess_route(model: RuleBasedRiskModel, route: Dict[str, Any], hour: float) 
         rec = inc.records[inc.ids.index(h["id"])]
         place = rec.get("area") or rec.get("road_name") or "this stretch"
         note = f" {rec['safety_notes']}" if rec.get("safety_notes") else ""
-        warnings.append(f"{place}: {rec.get('incident_type', rec['category'])} (~{h['distanceMeters']} m from route).{note}".strip())
+        approx = " Location is approximate." if (rec.get("precision_m") or 0) > 400 else ""
+        warnings.append(f"{place}: {rec.get('incident_type', rec['category'])} (~{h['distanceMeters']} m from route).{approx}{note}".strip())
     if coverage < 0.5:
         warnings.append(
             f"Limited data: only {round(coverage * 100)}% of this route has nearby safety records, so the score is less reliable."
@@ -457,9 +473,10 @@ def assess_routes(
     routes: List[Dict[str, Any]],
     hour: float,
     extra: Optional[IncidentSet] = None,
+    mode: str = "DRIVE",
 ) -> Dict[str, Any]:
     active = model.with_extra(extra) if extra is not None and extra.size else model
-    assessed = [assess_route(active, r, hour) for r in routes]
+    assessed = [assess_route(active, r, hour, mode) for r in routes]
     best = choose_best_route(assessed)
     ordered = sorted(assessed, key=lambda a: -a["utility"])
     return {

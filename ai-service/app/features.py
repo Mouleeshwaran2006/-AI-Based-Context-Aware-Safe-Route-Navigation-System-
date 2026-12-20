@@ -26,6 +26,21 @@ CATEGORY_WEIGHTS: Dict[str, float] = {
 }
 SAFE_CATEGORY = "safe_corridor"
 
+TRAVEL_MODES = ("DRIVE", "WALK")
+
+# A pedestrian is exposed to different hazards than someone in a vehicle: poor lighting, isolated
+# stretches and pedestrian hazards matter more; vehicle crash blackspots matter less.
+WALK_CATEGORY_MULTIPLIER: Dict[str, float] = {
+    "poor_lighting": 1.30,
+    "isolated_stretch": 1.25,
+    "pedestrian_hazard": 1.50,
+    "waterlogging_hazard": 1.40,
+    "harassment": 1.10,
+    "chain_snatching": 1.10,
+    "accident_blackspot": 0.85,
+}
+NIGHT_AMPLIFIER = {"DRIVE": 0.5, "WALK": 0.7}
+
 
 def category_weight(category: str) -> float:
     return CATEGORY_WEIGHTS.get(category, CATEGORY_WEIGHTS["other"])

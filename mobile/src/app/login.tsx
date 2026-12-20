@@ -8,7 +8,12 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { signInWithEmailAndPassword, type User } from 'firebase/auth';
+import {
+  reload,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  type User,
+} from 'firebase/auth';
 import { auth, isFirebaseConfigured } from '../services/auth';
 import { syncUserProfile } from '../services/api';
 
@@ -19,7 +24,10 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [canContinue, setCanContinue] = useState(false);
+  const [verificationUser, setVerificationUser] = useState<User | null>(null);
+  const [verificationMessage, setVerificationMessage] = useState<string | null>(
+    null,
+  );
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
@@ -36,7 +44,8 @@ export default function LoginScreen() {
 
     setLoading(true);
     setErrorMessage(null);
-    setCanContinue(false);
+    setVerificationUser(null);
+    setVerificationMessage(null);
 
     let user: User;
     try {
@@ -46,6 +55,14 @@ export default function LoginScreen() {
         password,
       );
       user = credential.user;
+      if (!user.emailVerified) {
+        setVerificationUser(user);
+        setVerificationMessage(
+          `Your email address (${user.email}) is not verified yet. Verify it before using SafeRoute.`,
+        );
+        setLoading(false);
+        return;
+      }
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Unable to sign in.',
@@ -63,7 +80,58 @@ export default function LoginScreen() {
           error instanceof Error ? error.message : 'Unknown backend error.'
         }`,
       );
-      setCanContinue(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!verificationUser) return;
+
+    try {
+      setLoading(true);
+      setErrorMessage(null);
+      await sendEmailVerification(verificationUser);
+      setVerificationMessage(
+        `A new verification link was sent to ${verificationUser.email}.`,
+      );
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to send the verification email.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCheckVerification = async () => {
+    if (!verificationUser) return;
+
+    try {
+      setLoading(true);
+      setErrorMessage(null);
+      await reload(verificationUser);
+      if (!verificationUser.emailVerified) {
+        setErrorMessage(
+          'Your email is not verified yet. Open the link in your inbox, then try again.',
+        );
+        return;
+      }
+
+      await syncUserProfile({
+        getIdToken: () => verificationUser.getIdToken(true),
+        displayName: verificationUser.displayName,
+        phoneNumber: verificationUser.phoneNumber,
+      });
+      router.replace('/profile');
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to complete account setup.',
+      );
     } finally {
       setLoading(false);
     }
@@ -73,35 +141,43 @@ export default function LoginScreen() {
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.container}>
         <Text style={styles.brand}>SafeRoute</Text>
-        <Text style={styles.heading}>Welcome back</Text>
+        <Text style={styles.heading}>
+          {verificationUser ? 'Verify your email' : 'Welcome back'}
+        </Text>
         <Text style={styles.subtitle}>
-          Sign in to continue.
+          {verificationUser
+            ? verificationMessage
+            : 'Sign in to continue.'}
         </Text>
 
-        <TextInput
-          style={styles.input}
-          placeholder="Email address"
-          placeholderTextColor="#82918A"
-          value={email}
-          onChangeText={(value) => {
-            setEmail(value);
-            setErrorMessage(null);
-          }}
-          autoCapitalize="none"
-          keyboardType="email-address"
-        />
+        {!verificationUser ? (
+          <>
+            <TextInput
+              style={styles.input}
+              placeholder="Email address"
+              placeholderTextColor="#82918A"
+              value={email}
+              onChangeText={(value) => {
+                setEmail(value);
+                setErrorMessage(null);
+              }}
+              autoCapitalize="none"
+              keyboardType="email-address"
+            />
 
-        <TextInput
-          style={styles.input}
-          placeholder="Password"
-          placeholderTextColor="#82918A"
-          value={password}
-          onChangeText={(value) => {
-            setPassword(value);
-            setErrorMessage(null);
-          }}
-          secureTextEntry
-        />
+            <TextInput
+              style={styles.input}
+              placeholder="Password"
+              placeholderTextColor="#82918A"
+              value={password}
+              onChangeText={(value) => {
+                setPassword(value);
+                setErrorMessage(null);
+              }}
+              secureTextEntry
+            />
+          </>
+        ) : null}
 
         {errorMessage ? (
           <Text accessibilityRole="alert" style={styles.error}>
@@ -109,27 +185,42 @@ export default function LoginScreen() {
           </Text>
         ) : null}
 
-        <Pressable
-          style={styles.button}
-          onPress={handleLogin}
-          disabled={loading}
-        >
-          <Text style={styles.buttonText}>
-            {loading ? 'Signing in...' : 'Sign in'}
-          </Text>
-        </Pressable>
-
-        {canContinue ? (
-          <Pressable onPress={() => router.replace('/profile')}>
-            <Text style={styles.link}>Continue to your profile</Text>
-          </Pressable>
-        ) : null}
-
-        <Pressable onPress={() => router.push('/register')}>
-          <Text style={styles.link}>
-            Create a new account
-          </Text>
-        </Pressable>
+        {verificationUser ? (
+          <>
+            <Pressable
+              style={styles.button}
+              onPress={handleCheckVerification}
+              disabled={loading}
+            >
+              <Text style={styles.buttonText}>
+                {loading ? 'Checking...' : "I've verified my email"}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={handleResendVerification}
+              disabled={loading}
+            >
+              <Text style={styles.link}>
+                {loading ? 'Please wait...' : 'Resend verification email'}
+              </Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <Pressable
+              style={styles.button}
+              onPress={handleLogin}
+              disabled={loading}
+            >
+              <Text style={styles.buttonText}>
+                {loading ? 'Signing in...' : 'Sign in'}
+              </Text>
+            </Pressable>
+            <Pressable onPress={() => router.push('/register')}>
+              <Text style={styles.link}>Create a new account</Text>
+            </Pressable>
+          </>
+        )}
       </View>
     </SafeAreaView>
   );

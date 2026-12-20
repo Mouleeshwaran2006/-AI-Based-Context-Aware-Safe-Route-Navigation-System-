@@ -19,7 +19,9 @@ function datasetToIncident(record, provenance) {
     description: [record.incident_type, record.safety_notes].filter(Boolean).join(". "),
     location: { type: "Point", coordinates: [record.longitude, record.latitude] },
     occurredAt: record.occurred_date || null,
-    verificationStatus: provenance?.verified ? "dataset" : "sample_data",
+    // What this record IS, so the app never presents sample or media data as official statistics
+    verificationStatus:
+      provenance?.basis === "media_reports" ? "media_reported" : provenance?.basis === "sample" ? "sample_data" : "dataset",
     status: "active",
     source: provenance?.name || "dataset",
   };

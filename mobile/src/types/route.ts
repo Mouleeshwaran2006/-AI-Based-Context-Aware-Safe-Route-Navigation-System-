@@ -64,10 +64,11 @@ export type AiStatus = {
   available: boolean;
   message?: string;
   modelType?: string;
-  dataProvenance?: { name?: string; kind?: string; verified?: boolean; warning?: string };
+  dataProvenance?: { name?: string; kind?: string; basis?: string; verified?: boolean; warning?: string };
 };
 
 export type RoutePlan = {
+  travelMode: TravelMode;
   routes: RouteOption[];
   recommendedRouteId: string | null;
   aiExplanation: string | null;
@@ -104,10 +105,13 @@ export type RiskUpdateEvent = {
   previousRiskScore: number | null;
 };
 
+export type TravelMode = 'DRIVE' | 'WALK';
+
 export type JourneyRequest = {
   origin: Coordinate;
   destination: Coordinate;
   mode: 'SAFEST' | 'ALL';
+  travelMode?: TravelMode;
   departureTime?: string;
 };
 

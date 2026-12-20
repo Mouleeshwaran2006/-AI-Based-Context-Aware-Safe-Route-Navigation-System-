@@ -27,12 +27,18 @@ async function verifyIdToken(token) {
   } catch {
     throw new ApiError(503, "Authentication is not configured on the server (Firebase Admin credentials missing).");
   }
+  let decoded;
   try {
-    const decoded = await auth.verifyIdToken(token);
-    return { uid: decoded.uid, email: decoded.email, name: decoded.name };
+    decoded = await auth.verifyIdToken(token);
   } catch {
     throw new ApiError(401, "Your session has expired or is invalid. Please sign in again.");
   }
+
+  if (decoded.email && decoded.email_verified !== true) {
+    throw new ApiError(403, "Please verify your email address before using SafeRoute.");
+  }
+
+  return { uid: decoded.uid, email: decoded.email, name: decoded.name };
 }
 
 /** Verifies the token when one is sent; anonymous requests continue without req.user. */

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import numpy as np
 
@@ -6,7 +7,7 @@ from app.data_loader import normalise_record
 from app.facilities import FacilitySet, load_facilities
 from app.features import FEATURE_NAMES, compute_point_features
 from app.risk_model import IncidentSet, RuleBasedRiskModel, assess_route
-from training.fetch_facilities import build_query, parse_overpass
+from training.fetch_facilities import build_query, import_kml, parse_overpass
 
 START = (13.0600, 80.2500)
 END = (13.0600, 80.2800)
@@ -96,3 +97,19 @@ def test_overpass_parsing_and_query():
     assert recs[0]["name"] == "T Nagar PS" and recs[1]["latitude"] == 13.02
     q = build_query((12.9, 80.1, 13.2, 80.35))
     assert "12.9,80.1,13.2,80.35" in q and '"amenity"="police"' in q and "out center" in q
+
+
+def test_kml_import(tmp_path):
+    kml = tmp_path / "stations.kml"
+    kml.write_text(
+        """<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+        <Placemark><name>Central Station</name><Point><coordinates>80.2707,13.0827,0</coordinates></Point></Placemark>
+        <Placemark><name>Dup</name><Point><coordinates>80.2707,13.0827,0</coordinates></Point></Placemark>
+        </Document></kml>""",
+        encoding="utf-8",
+    )
+    records = import_kml(kml, "police")
+    assert len(records) == 1
+    assert records[0]["name"] == "Central Station"
+    assert records[0]["latitude"] == 13.0827
+    assert records[0]["longitude"] == 80.2707

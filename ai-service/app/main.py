@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import numpy as np
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
@@ -110,6 +110,7 @@ class VerifiedIncident(BaseModel):
 class AssessRequest(BaseModel):
     routes: List[RoutePayload] = Field(min_length=1, max_length=config.MAX_ROUTES_PER_REQUEST)
     hour: Optional[int] = Field(default=None, ge=0, le=23)
+    travelMode: Literal["DRIVE", "WALK"] = "DRIVE"
     crowdReports: List[CrowdReport] = Field(default_factory=list, max_length=config.MAX_CROWD_REPORTS)
     verifiedIncidents: List[VerifiedIncident] = Field(default_factory=list, max_length=config.MAX_CROWD_REPORTS)
 
@@ -147,12 +148,13 @@ def assess_route(payload: AssessRequest):
     extra = crowd_reports_to_incidents([r.model_dump() for r in payload.crowdReports]) if payload.crowdReports else IncidentSet.empty()
     if payload.verifiedIncidents:
         extra = extra.concat(verified_incidents_to_set([v.model_dump() for v in payload.verifiedIncidents]))
-    result = assess_routes(state.model, [r.model_dump() for r in payload.routes], float(hour), extra)
+    result = assess_routes(state.model, [r.model_dump() for r in payload.routes], float(hour), extra, payload.travelMode)
     return {
         "success": True,
         "hour": hour,
+        "travelMode": payload.travelMode,
         "modelType": state.model.model_type,
-        "dataProvenance": {k: state.provenance.get(k) for k in ("name", "kind", "verified", "records", "warning")},
+        "dataProvenance": {k: state.provenance.get(k) for k in ("name", "kind", "basis", "verified", "records", "warning")},
         **result,
     }
 
@@ -165,6 +167,7 @@ def risk_grid(
     max_lng: float = Query(ge=-180, le=180),
     step_m: float = Query(default=250.0, ge=50.0, le=5000.0),
     hour: Optional[int] = Query(default=None, ge=0, le=23),
+    travel_mode: Literal["DRIVE", "WALK"] = Query(default="DRIVE"),
 ):
     """Grid of risk values for drawing a heatmap (plan section 6)."""
     if min_lat >= max_lat or min_lng >= max_lng:
@@ -177,7 +180,7 @@ def risk_grid(
         raise HTTPException(status_code=400, detail="Area too large for this step size; increase step_m or shrink the box.")
     glat, glng = np.meshgrid(lats, lngs, indexing="ij")
     use_hour = hour if hour is not None else datetime.now(IST).hour
-    scored = state.model.score_points(glat.ravel(), glng.ravel(), float(use_hour))
+    scored = state.model.score_points(glat.ravel(), glng.ravel(), float(use_hour), travel_mode)
     cells = [
         {
             "latitude": round(float(a), 6),

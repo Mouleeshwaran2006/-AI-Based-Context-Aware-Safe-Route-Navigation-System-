@@ -78,8 +78,8 @@ class MLRiskScorer:
     def with_extra(self, extra: IncidentSet) -> "MLRiskScorer":
         return MLRiskScorer(self.base.with_extra(extra), self.bundle)
 
-    def score_points(self, lats: np.ndarray, lngs: np.ndarray, hour: float) -> Dict[str, np.ndarray]:
-        rule = self.base.score_points(lats, lngs, hour)
+    def score_points(self, lats: np.ndarray, lngs: np.ndarray, hour: float, mode: str = "DRIVE") -> Dict[str, np.ndarray]:
+        rule = self.base.score_points(lats, lngs, hour, mode)
         feats = compute_point_features(lats, lngs, hour, self._history(), self.hotspots_for_features, self.base.facilities)
         proba = self.model.predict_proba(feats)[:, 1]
         blended = ML_WEIGHT * proba + (1.0 - ML_WEIGHT) * rule["risk"]

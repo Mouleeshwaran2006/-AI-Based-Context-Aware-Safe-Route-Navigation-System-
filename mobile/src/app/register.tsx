@@ -10,7 +10,10 @@ import {
 import { useRouter } from 'expo-router';
 import {
   createUserWithEmailAndPassword,
+  reload,
+  sendEmailVerification,
   updateProfile,
+  type User,
 } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from '../services/auth';
 import { syncUserProfile } from '../services/api';
@@ -23,7 +26,10 @@ export default function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [firebaseAccountCreated, setFirebaseAccountCreated] = useState(false);
+  const [verificationUser, setVerificationUser] = useState<User | null>(null);
+  const [verificationMessage, setVerificationMessage] = useState<string | null>(
+    null,
+  );
 
   const handleRegister = async () => {
     if (!name.trim() || !email.trim() || !password) {
@@ -47,7 +53,6 @@ export default function RegisterScreen() {
     try {
       setLoading(true);
       setErrorMessage(null);
-      setFirebaseAccountCreated(false);
 
       const result = await createUserWithEmailAndPassword(
         auth,
@@ -55,28 +60,81 @@ export default function RegisterScreen() {
         password,
       );
       accountCreated = true;
-      setFirebaseAccountCreated(true);
+      setVerificationUser(result.user);
 
       await updateProfile(result.user, {
         displayName: name.trim(),
       });
+      await sendEmailVerification(result.user);
+      setVerificationMessage(
+        `We sent a verification link to ${result.user.email}. Verify your email, then return here.`,
+      );
+    } catch (error) {
+      if (accountCreated) {
+        setVerificationMessage(
+          'Your account was created, but verification setup did not finish. Retry sending the verification email.',
+        );
+      }
+      setErrorMessage(
+        accountCreated
+          ? `Your account was created, but setup could not finish: ${
+              error instanceof Error ? error.message : 'Unknown error.'
+            } You can retry sending the verification email.`
+          : error instanceof Error
+            ? error.message
+            : 'Unable to create the account.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      // Synchronize newly created user with backend MongoDB profile
+  const handleResendVerification = async () => {
+    if (!verificationUser) return;
+
+    try {
+      setLoading(true);
+      setErrorMessage(null);
+      await sendEmailVerification(verificationUser);
+      setVerificationMessage(
+        `A new verification link was sent to ${verificationUser.email}.`,
+      );
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to send the verification email.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCheckVerification = async () => {
+    if (!verificationUser) return;
+
+    try {
+      setLoading(true);
+      setErrorMessage(null);
+      await reload(verificationUser);
+      if (!verificationUser.emailVerified) {
+        setErrorMessage(
+          'Your email is not verified yet. Open the link in your inbox, then try again.',
+        );
+        return;
+      }
+
       await syncUserProfile({
-        getIdToken: () => result.user.getIdToken(),
+        getIdToken: () => verificationUser.getIdToken(true),
         displayName: name.trim(),
         phoneNumber: null,
       });
       router.replace('/profile');
     } catch (error) {
       setErrorMessage(
-        accountCreated
-          ? `Your Firebase account was created and you are signed in, but SafeRoute could not finish profile setup: ${
-              error instanceof Error ? error.message : 'Unknown backend error.'
-            }`
-          : error instanceof Error
-            ? error.message
-            : 'Unable to create the account.',
+        error instanceof Error
+          ? error.message
+          : 'Unable to complete account setup.',
       );
     } finally {
       setLoading(false);
@@ -87,46 +145,55 @@ export default function RegisterScreen() {
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.container}>
         <Text style={styles.brand}>SafeRoute</Text>
-        <Text style={styles.heading}>Create account</Text>
+        <Text style={styles.heading}>
+          {verificationUser ? 'Verify your email' : 'Create account'}
+        </Text>
         <Text style={styles.subtitle}>
-          Set up your account to get started.
+          {verificationUser
+            ? verificationMessage ||
+              `We sent a verification link to ${verificationUser.email}. Verify your email before continuing.`
+            : 'Set up your account to get started.'}
         </Text>
 
-        <TextInput
-          style={styles.input}
-          placeholder="Full name"
-          placeholderTextColor="#82918A"
-          value={name}
-          onChangeText={(value) => {
-            setName(value);
-            setErrorMessage(null);
-          }}
-        />
+        {!verificationUser ? (
+          <>
+            <TextInput
+              style={styles.input}
+              placeholder="Full name"
+              placeholderTextColor="#82918A"
+              value={name}
+              onChangeText={(value) => {
+                setName(value);
+                setErrorMessage(null);
+              }}
+            />
 
-        <TextInput
-          style={styles.input}
-          placeholder="Email address"
-          placeholderTextColor="#82918A"
-          value={email}
-          onChangeText={(value) => {
-            setEmail(value);
-            setErrorMessage(null);
-          }}
-          autoCapitalize="none"
-          keyboardType="email-address"
-        />
+            <TextInput
+              style={styles.input}
+              placeholder="Email address"
+              placeholderTextColor="#82918A"
+              value={email}
+              onChangeText={(value) => {
+                setEmail(value);
+                setErrorMessage(null);
+              }}
+              autoCapitalize="none"
+              keyboardType="email-address"
+            />
 
-        <TextInput
-          style={styles.input}
-          placeholder="Password"
-          placeholderTextColor="#82918A"
-          value={password}
-          onChangeText={(value) => {
-            setPassword(value);
-            setErrorMessage(null);
-          }}
-          secureTextEntry
-        />
+            <TextInput
+              style={styles.input}
+              placeholder="Password"
+              placeholderTextColor="#82918A"
+              value={password}
+              onChangeText={(value) => {
+                setPassword(value);
+                setErrorMessage(null);
+              }}
+              secureTextEntry
+            />
+          </>
+        ) : null}
 
         {errorMessage ? (
           <Text accessibilityRole="alert" style={styles.error}>
@@ -134,27 +201,44 @@ export default function RegisterScreen() {
           </Text>
         ) : null}
 
-        <Pressable
-          style={styles.button}
-          onPress={handleRegister}
-          disabled={loading}
-        >
-          <Text style={styles.buttonText}>
-            {loading ? 'Creating account...' : 'Create account'}
-          </Text>
-        </Pressable>
-
-        {firebaseAccountCreated ? (
-          <Pressable onPress={() => router.replace('/profile')}>
-            <Text style={styles.link}>Continue to your profile</Text>
-          </Pressable>
+        {verificationUser ? (
+          <>
+            <Pressable
+              style={styles.button}
+              onPress={handleCheckVerification}
+              disabled={loading}
+            >
+              <Text style={styles.buttonText}>
+                {loading ? 'Checking...' : "I've verified my email"}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={handleResendVerification}
+              disabled={loading}
+            >
+              <Text style={styles.link}>
+                {loading ? 'Please wait...' : 'Resend verification email'}
+              </Text>
+            </Pressable>
+          </>
         ) : null}
 
-        <Pressable onPress={() => router.push('/login')}>
-          <Text style={styles.link}>
-            Already registered? Sign in
-          </Text>
-        </Pressable>
+        {!verificationUser ? (
+          <>
+            <Pressable
+              style={styles.button}
+              onPress={handleRegister}
+              disabled={loading}
+            >
+              <Text style={styles.buttonText}>
+                {loading ? 'Creating account...' : 'Create account'}
+              </Text>
+            </Pressable>
+            <Pressable onPress={() => router.push('/login')}>
+              <Text style={styles.link}>Already registered? Sign in</Text>
+            </Pressable>
+          </>
+        ) : null}
       </View>
     </SafeAreaView>
   );

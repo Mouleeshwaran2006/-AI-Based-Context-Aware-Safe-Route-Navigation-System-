@@ -1,0 +1,65 @@
+# Starter list of Chennai localities used to suggest an area from a headline (English + Tamil spelling).
+# Coordinates are NOT stored here: they are looked up from OpenStreetMap when the dataset is built.
+# Extend it freely. Ask a Tamil speaker to check the Tamil spellings.
+name,tamil
+Adyar,அடையாறு
+Alandur,ஆலந்தூர்
+Alwarpet,ஆழ்வார்ப்பேட்டை
+Ambattur,அம்பத்தூர்
+Anna Nagar,அண்ணா நகர்
+Ashok Nagar,அசோக் நகர்
+Avadi,ஆவடி
+Besant Nagar,பெசன்ட் நகர்
+Broadway,பிராட்வே
+Chetpet,சேத்துப்பட்டு
+Chromepet,குரோம்பேட்டை
+Egmore,எழும்பூர்
+Ennore,எண்ணூர்
+Guindy,கிண்டி
+Kelambakkam,கேளம்பாக்கம்
+Kilpauk,கீழ்ப்பாக்கம்
+Kodambakkam,கோடம்பாக்கம்
+Kolathur,கொளத்தூர்
+Kotturpuram,கோட்டூர்புரம்
+Koyambedu,கோயம்பேடு
+Madhavaram,மாதவரம்
+Mandaveli,மந்தைவெளி
+Manali,மணலி
+Marina,மெரினா
+Medavakkam,மேடவாக்கம்
+Mogappair,மொகப்பேர்
+Mylapore,மயிலாப்பூர்
+Nandanam,நந்தனம்
+Nanganallur,நங்கநல்லூர்
+Navalur,நாவலூர்
+Nungambakkam,நுங்கம்பாக்கம்
+Pallavaram,பல்லாவரம்
+Pallikaranai,பள்ளிக்கரணை
+Perambur,பெரம்பூர்
+Perungalathur,பெருங்களத்தூர்
+Perungudi,பெருங்குடி
+Poonamallee,பூந்தமல்லி
+Porur,போரூர்
+Purasawalkam,புரசைவாக்கம்
+Red Hills,செங்குன்றம்
+Royapettah,ராயப்பேட்டை
+Saidapet,சைதாப்பேட்டை
+Sholinganallur,சோழிங்கநல்லூர்
+Siruseri,சிறுசேரி
+T Nagar,தி.நகர்
+Tambaram,தாம்பரம்
+Teynampet,தேனாம்பேட்டை
+Thiruvanmiyur,திருவான்மியூர்
+Thiruvottiyur,திருவொற்றியூர்
+Thoraipakkam,துரைப்பாக்கம்
+Tondiarpet,தண்டையார்பேட்டை
+Triplicane,திருவல்லிக்கேணி
+Vadapalani,வடபழனி
+Valasaravakkam,வளசரவாக்கம்
+Velachery,வேளச்சேரி
+Villivakkam,வில்லிவாக்கம்
+Virugambakkam,விருகம்பாக்கம்
+Washermanpet,வண்ணாரப்பேட்டை
+West Mambalam,மேற்கு மாம்பலம்
+Mambalam,மாம்பலம்
+Chennai Central,சென்ட்ரல்

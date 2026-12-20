@@ -1,0 +1,25 @@
+{
+  "_note": "Only feeds that publishers themselves provide (checked Dec 2026). Add more with the same shape. type is rss (RSS/Atom/YouTube channel feeds) or google_news (month-by-month search backfill, DISABLED by default: read docs/NEWS_DATA_GUIDE.md first).",
+  "feeds": [
+    { "name": "The Hindu - Chennai", "outlet": "The Hindu", "type": "rss", "enabled": true,
+      "url": "https://www.thehindu.com/news/cities/chennai/feeder/default.rss" },
+    { "name": "Times of India - Chennai", "outlet": "Times of India", "type": "rss", "enabled": true,
+      "url": "https://timesofindia.indiatimes.com/rssfeeds/2950623.cms" },
+    { "name": "DT Next - Chennai", "outlet": "DT Next", "type": "rss", "enabled": true,
+      "url": "https://www.dtnext.in/api/v1/collections/newschennai-news.rss" },
+    { "name": "DT Next - Tamil Nadu", "outlet": "DT Next", "type": "rss", "enabled": true,
+      "url": "https://www.dtnext.in/api/v1/collections/newstamilnadu-news.rss" },
+    { "name": "The Hindu - Coimbatore", "outlet": "The Hindu", "type": "rss", "enabled": false,
+      "url": "https://www.thehindu.com/news/cities/Coimbatore/feeder/default.rss" },
+    { "name": "The Hindu - Madurai", "outlet": "The Hindu", "type": "rss", "enabled": false,
+      "url": "https://www.thehindu.com/news/cities/Madurai/feeder/default.rss" },
+    { "name": "The Hindu - Tiruchirappalli", "outlet": "The Hindu", "type": "rss", "enabled": false,
+      "url": "https://www.thehindu.com/news/cities/Tiruchirapalli/feeder/default.rss" },
+    { "name": "Backfill: Chennai chain snatching", "type": "google_news", "enabled": false,
+      "query": "Chennai chain snatching" },
+    { "name": "Backfill: Chennai women harassment", "type": "google_news", "enabled": false,
+      "query": "Chennai woman molested OR harassed OR stalked" },
+    { "name": "Backfill: Chennai robbery", "type": "google_news", "enabled": false,
+      "query": "Chennai woman robbed OR attacked" }
+  ]
+}

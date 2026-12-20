@@ -1,0 +1,14 @@
+# Third-party / downloaded datasets can be large and carry their own licences: never commit them by accident.
+data/raw/
+data/benchmark/
+# Built datasets stay local by default. The news-derived dataset holds only area-level facts (no personal
+# data), so to SHARE it with teammates add it on purpose:
+#   git add -f data/processed/incidents.csv data/processed/incidents.csv.meta.json
+data/processed/*
+!data/processed/.gitkeep
+
+# Models and caches
+saved_models/*.joblib
+__pycache__/
+.pytest_cache/
+.venv/

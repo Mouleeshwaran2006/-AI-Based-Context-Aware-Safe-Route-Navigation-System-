@@ -9,6 +9,11 @@ walkthroughs. OpenStreetMap-based routing (OSRM) provides driving routes, but sa
 integrated, and live safety monitoring and emergency alerts are not configured.
 Do not rely on it for real-world safety decisions.
 
+## Setup
+See [the setup guide](docs/SETUP_GUIDE.md) for Firebase, MongoDB, service startup, facilities,
+mobile configuration, and reviewer setup. See [the data-source guide](docs/DATA_SOURCES.md) for
+the limits of publicly available crime data and the benchmark workflow.
+
 ## Project Structure
 
 - `mobile/` - React Native mobile application (Frontend)

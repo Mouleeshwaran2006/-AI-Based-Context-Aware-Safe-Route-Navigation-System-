@@ -10,6 +10,7 @@ Every record is normalised to the same keys:
 from __future__ import annotations
 
 import csv
+import json
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -133,6 +134,13 @@ def normalise_record(raw: Dict[str, Any], index: int, source: str, default_trust
     except (TypeError, ValueError):
         lighting = None
 
+    precision = None
+    try:
+        if raw.get("precision_m") not in (None, ""):
+            precision = max(0.0, float(raw["precision_m"]))
+    except (TypeError, ValueError):
+        precision = None
+
     return {
         "id": str(raw.get("id") or f"{source}-{index:05d}"),
         "latitude": lat,
@@ -147,8 +155,13 @@ def normalise_record(raw: Dict[str, Any], index: int, source: str, default_trust
         "road_name": raw.get("road_name") or "",
         "incident_type": raw.get("incident_type") or category.replace("_", " "),
         "safety_notes": raw.get("safety_notes") or "",
-        "trust": float(raw.get("trust", default_trust)),
+        "trust": max(0.0, min(1.0, float(raw.get("trust") or default_trust))),
         "source": source,
+        # How uncertain the location is, in metres (media reports are often "near X", not exact)
+        "precision_m": precision,
+        "source_url": raw.get("source_url") or "",
+        "outlets": raw.get("outlets") or "",
+        "report_count": int(float(raw["report_count"])) if raw.get("report_count") not in (None, "") else None,
     }
 
 
@@ -168,15 +181,27 @@ def load_incidents(path: Optional[Path] = None) -> Tuple[List[Dict[str, Any]], D
         if records:
             if dropped:
                 log.warning("Dropped %d unusable rows from %s", dropped, csv_path)
-            return records, {
+            provenance = {
                 "name": csv_path.name,
-                "verified": True,
+                "verified": False,  # nothing here has been independently verified unless the dataset card says so
                 "kind": "dataset",
+                "basis": "dataset",
                 "path": str(csv_path),
                 "records": len(records),
                 "droppedRows": dropped,
                 "description": "Dataset supplied by the project team (see docs for its original source).",
             }
+            # A dataset card written by the build tools (e.g. news_build) describes where the data came from
+            card_path = Path(str(csv_path) + ".meta.json")
+            if card_path.exists():
+                try:
+                    card = json.loads(card_path.read_text(encoding="utf-8"))
+                    for key in ("name", "basis", "verified", "description", "caveats", "dateFrom", "dateTo", "outlets", "method"):
+                        if key in card:
+                            provenance[key] = card[key]
+                except (OSError, json.JSONDecodeError):
+                    log.warning("Could not read dataset card %s", card_path)
+            return records, provenance
         log.warning("%s exists but has no usable rows; falling back to seed data", csv_path)
 
     records = [
@@ -187,6 +212,7 @@ def load_incidents(path: Optional[Path] = None) -> Tuple[List[Dict[str, Any]], D
     return records, {
         **SEED_PROVENANCE,
         "kind": "seed",
+        "basis": "sample",
         "records": len(records),
         "warning": "Using illustrative seed data. Add a real dataset at data/processed/incidents.csv.",
     }

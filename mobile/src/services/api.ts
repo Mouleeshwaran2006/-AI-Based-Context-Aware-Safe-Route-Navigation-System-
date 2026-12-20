@@ -88,6 +88,7 @@ export async function syncUserProfile(user: {
   phoneNumber?: string | null;
 }) {
   const token = await user.getIdToken();
+  const phone = user.phoneNumber?.trim();
 
   return apiRequest<{
     success: boolean;
@@ -97,7 +98,7 @@ export async function syncUserProfile(user: {
     method: 'POST',
     body: JSON.stringify({
       name: user.displayName ?? '',
-      phone: user.phoneNumber ?? '',
+      ...(phone ? { phone } : {}),
     }),
   });
 }
