@@ -1,0 +1,15 @@
+{
+  "_note": "The bounding box is only a coarse sanity filter (it also contains parts of neighbouring districts). Which district a place belongs to comes from the gazetteer (built from OpenStreetMap): see training/build_gazetteer.py.",
+  "chennai-region": {
+    "label": "Chennai, Kancheepuram and Chengalpattu districts",
+    "bbox": [12.15, 79.45, 13.30, 80.35],
+    "districts": {
+      "Chennai":      { "aliases": ["Chennai", "Madras", "சென்னை"],
+                        "osm_names": "^Chennai( District)?$" },
+      "Chengalpattu": { "aliases": ["Chengalpattu", "Chengalpet", "Chingleput", "செங்கல்பட்டு"],
+                        "osm_names": "^(Chengalpattu|Chengalpet|Chingleput)( District)?$" },
+      "Kancheepuram": { "aliases": ["Kancheepuram", "Kanchipuram", "Kanchi", "காஞ்சிபுரம்"],
+                        "osm_names": "^(Kancheepuram|Kanchipuram)( District)?$" }
+    }
+  }
+}

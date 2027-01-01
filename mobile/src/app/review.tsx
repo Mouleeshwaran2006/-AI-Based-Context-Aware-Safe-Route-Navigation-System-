@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Linking,
   Pressable,
   SafeAreaView,
@@ -12,6 +13,13 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { getReviewQueue, reviewIncident, type ReviewIncident } from '../services/routes';
+import {
+  absoluteUrl,
+  authHeaders,
+  getPhotoReviewQueue,
+  reviewPhoto,
+  type RoutePhoto,
+} from '../services/photos';
 
 type Tab = 'pending' | 'under_review';
 
@@ -24,6 +32,35 @@ export default function ReviewScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [section, setSection] = useState<'reports' | 'photos'>('reports');
+  const [photos, setPhotos] = useState<RoutePhoto[]>([]);
+  const [headers, setHeaders] = useState<Record<string, string>>({});
+
+  const loadPhotos = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setHeaders(await authHeaders());
+      setPhotos(await getPhotoReviewQueue('pending'));
+    } catch (e) {
+      setPhotos([]);
+      setError(e instanceof Error ? e.message : 'Could not load photos.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const actPhoto = async (id: string, status: 'approved' | 'rejected') => {
+    setBusyId(id);
+    try {
+      await reviewPhoto(id, status);
+      setPhotos((current) => current.filter((p) => p._id !== id));
+    } catch (e) {
+      Alert.alert('Could not update', e instanceof Error ? e.message : 'Please try again.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const load = useCallback(async (status: Tab) => {
     setLoading(true);
@@ -39,8 +76,9 @@ export default function ReviewScreen() {
   }, []);
 
   useEffect(() => {
-    void load(tab);
-  }, [tab, load]);
+    if (section === 'reports') void load(tab);
+    else void loadPhotos();
+  }, [section, tab, load, loadPhotos]);
 
   const act = async (id: string, status: 'under_review' | 'verified' | 'rejected') => {
     setBusyId(id);
@@ -77,6 +115,52 @@ export default function ReviewScreen() {
         </Text>
 
         <View style={styles.tabs}>
+          {(['reports', 'photos'] as const).map((s) => (
+            <Pressable key={s} style={[styles.tab, section === s && styles.tabActive]} onPress={() => setSection(s)}>
+              <Text style={[styles.tabText, section === s && styles.tabTextActive]}>
+                {s === 'reports' ? 'Incident reports' : 'Photos'}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {section === 'photos' ? (
+          <View>
+            <Text style={styles.sub}>
+              Check each photo before approving: no faces or number plates, nothing abusive or unrelated,
+              and it plausibly shows the place it is pinned to.
+            </Text>
+            {loading ? <ActivityIndicator color="#087F6B" style={{ marginTop: 24 }} /> : null}
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+            {!loading && !error && photos.length === 0 ? <Text style={styles.empty}>No photos waiting. 🎉</Text> : null}
+            {photos.map((photo) => (
+              <View key={photo._id} style={styles.card}>
+                <Image
+                  source={{ uri: absoluteUrl(photo.imageUrl), headers }}
+                  style={{ width: '100%', height: 220, borderRadius: 12, backgroundColor: '#EAF2EF' }}
+                  resizeMode="contain"
+                />
+                <Text style={styles.desc}>{photo.roadName || 'No road name'}</Text>
+                {photo.caption ? <Text style={styles.meta}>{photo.caption}</Text> : null}
+                <Text style={styles.meta}>
+                  {new Date(photo.createdAt).toLocaleString()}
+                  {photo.flags ? ` · flagged by ${photo.flags} people` : ''}
+                </Text>
+                <View style={[styles.actions, busyId === photo._id && { opacity: 0.5 }]}>
+                  <Pressable disabled={busyId === photo._id} style={styles.btnReject} onPress={() => void actPhoto(photo._id, 'rejected')}>
+                    <Text style={styles.btnRejectText}>Reject</Text>
+                  </Pressable>
+                  <Pressable disabled={busyId === photo._id} style={styles.btnVerify} onPress={() => void actPhoto(photo._id, 'approved')}>
+                    <Text style={styles.btnVerifyText}>Approve</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {section === 'reports' ? (
+        <View style={styles.tabs}>
           {(['pending', 'under_review'] as Tab[]).map((t) => (
             <Pressable key={t} style={[styles.tab, tab === t && styles.tabActive]} onPress={() => setTab(t)}>
               <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>
@@ -85,14 +169,15 @@ export default function ReviewScreen() {
             </Pressable>
           ))}
         </View>
+        ) : null}
 
-        {loading ? <ActivityIndicator color="#087F6B" style={{ marginTop: 24 }} /> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        {!loading && !error && items.length === 0 ? (
+        {section === 'reports' && loading ? <ActivityIndicator color="#087F6B" style={{ marginTop: 24 }} /> : null}
+        {section === 'reports' && error ? <Text style={styles.error}>{error}</Text> : null}
+        {section === 'reports' && !loading && !error && items.length === 0 ? (
           <Text style={styles.empty}>Nothing waiting here. 🎉</Text>
         ) : null}
 
-        {items.map((item) => {
+        {(section === 'reports' ? items : []).map((item) => {
           const [lng, lat] = item.location.coordinates;
           const busy = busyId === item._id;
           return (

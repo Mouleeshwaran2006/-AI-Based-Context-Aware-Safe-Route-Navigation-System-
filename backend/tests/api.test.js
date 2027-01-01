@@ -56,6 +56,7 @@ test("HTTP API", async (t) => {
   Object.assign(process.env, {
     NODE_ENV: "test",
     OSRM_BASE_URL: osrm.url,
+    OSRM_FOOT_BASE_URL: osrm.url,
     NOMINATIM_BASE_URL: osrm.url,
     AI_SERVICE_URL: ai.url,
     GEOCODER_MIN_INTERVAL_MS: "1",
@@ -86,6 +87,16 @@ test("HTTP API", async (t) => {
     assert.equal(r.body.aiStatus.available, true);
     assert.equal(lastAiBody.hour, 22);
     assert.ok(lastAiBody.routes[0].coordinates.length > 10, "AI receives full geometry");
+  });
+
+  await t.test("travel mode is validated and reaches the AI service", async () => {
+    const walk = await call("/api/routes", { method: "POST", body: { source: A, destination: B, travelMode: "WALK" } });
+    assert.equal(walk.status, 200);
+    assert.equal(walk.body.travelMode, "WALK");
+    assert.equal(lastAiBody.travelMode, "WALK");
+    await call("/api/routes", { method: "POST", body: { source: A, destination: B } });
+    assert.equal(lastAiBody.travelMode, "DRIVE", "driving is the default");
+    assert.equal((await call("/api/routes", { method: "POST", body: { source: A, destination: B, travelMode: "FLY" } })).status, 400);
   });
 
   await t.test("when the AI service is down routes still work but scores are null, never invented", async () => {
@@ -119,6 +130,9 @@ test("HTTP API", async (t) => {
     assert.equal(ok.body.cells[0].riskLevel, "ELEVATED");
     assert.equal(lastGridQuery.step_m, "300");
     assert.equal(lastGridQuery.hour, "22");
+    assert.equal(lastGridQuery.travel_mode, "DRIVE");
+    await call("/api/safety/heatmap?minLat=13&maxLat=13.05&minLng=80&maxLng=80.05&travelMode=WALK");
+    assert.equal(lastGridQuery.travel_mode, "WALK");
     assert.equal((await call("/api/safety/heatmap?minLat=13.05&maxLat=13&minLng=80&maxLng=80.05")).status, 400, "inverted box");
     assert.equal((await call("/api/safety/heatmap?minLat=13")).status, 400, "missing params");
     assert.equal((await call("/api/safety/heatmap?minLat=13&maxLat=13.05&minLng=80&maxLng=80.05&stepMeters=50")).status, 400, "step too small");

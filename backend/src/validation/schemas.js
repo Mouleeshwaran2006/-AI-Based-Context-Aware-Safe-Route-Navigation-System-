@@ -22,7 +22,7 @@ const routesRequest = z.object({
   destination: coordinate,
   hour: z.number().int().min(0).max(23).optional(),
   departureTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "use HH:MM").optional(),
-  travelMode: z.string().max(20).optional(),
+  travelMode: z.enum(["DRIVE", "WALK"]).default("DRIVE"),
 });
 
 const geocodeQuery = z.object({ address: z.string().trim().min(2).max(200) });
@@ -30,6 +30,7 @@ const geocodeQuery = z.object({ address: z.string().trim().min(2).max(200) });
 const journeyCreate = z.object({
   source: coordinate.extend({ address: z.string().max(300).optional() }),
   destination: coordinate.extend({ address: z.string().max(300).optional() }),
+  travelMode: z.enum(["DRIVE", "WALK"]).default("DRIVE"),
   selectedRouteId: z.string().max(40).optional(),
   routeName: z.string().max(60).optional(),
   safetyScore: z.number().min(0).max(100).nullable().optional(),
@@ -145,6 +146,7 @@ const heatmapQuery = z
     maxLng: z.coerce.number().min(-180).max(180),
     stepMeters: z.coerce.number().min(100).max(3000).default(300),
     hour: z.coerce.number().int().min(0).max(23).optional(),
+    travelMode: z.enum(["DRIVE", "WALK"]).default("DRIVE"),
   })
   .refine((v) => v.minLat < v.maxLat && v.minLng < v.maxLng, "bounding box is empty");
 
@@ -155,3 +157,19 @@ module.exports = {
   incidentCreate, incidentReview, sosCreate, sosUpdate, contactCreate, contactUpdate,
   authSync, deviceToken, locationUpdate, heatmapQuery, idParam, INCIDENT_CATEGORIES,
 };
+
+const photoUpload = z.object({
+  imageBase64: z.string().min(100, "image is required").max(8_500_000, "image is too large"),
+  location: coordinate,
+  caption: z.string().trim().max(200).optional(),
+  roadName: z.string().trim().max(200).optional(),
+});
+
+const photosAlongRoute = z.object({
+  encodedPolyline: z.string().min(5).max(400000),
+  maxDistanceMeters: z.number().min(20).max(300).default(100),
+});
+
+const photoReview = z.object({ status: z.enum(["approved", "rejected"]) });
+
+module.exports = { ...module.exports, photoUpload, photosAlongRoute, photoReview };

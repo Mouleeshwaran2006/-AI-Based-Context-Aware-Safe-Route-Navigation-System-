@@ -1,6 +1,13 @@
 # Third-party / downloaded datasets can be large and carry their own licences: never commit them by accident.
 data/raw/
 data/benchmark/
+# News review sheets contain other publishers' headlines and links. Some publishers' terms forbid hosting
+# or aggregating their feeds, so keep these PRIVATE (share via a private Google Sheet, not this public repo).
+data/news/candidates*.csv
+data/news/coverage.csv
+data/news/rejected.csv
+data/news/geocode_cache.json
+
 # Built datasets stay local by default. The news-derived dataset holds only area-level facts (no personal
 # data), so to SHARE it with teammates add it on purpose:
 #   git add -f data/processed/incidents.csv data/processed/incidents.csv.meta.json

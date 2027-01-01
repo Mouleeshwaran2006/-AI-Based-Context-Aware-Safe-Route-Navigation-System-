@@ -133,6 +133,7 @@ export async function calculateRoutes(
     {
       source: request.origin,
       destination: request.destination,
+      travelMode: request.travelMode ?? 'DRIVE',
       ...(request.departureTime ? { departureTime: request.departureTime } : {}),
     },
     { headers },
@@ -140,6 +141,7 @@ export async function calculateRoutes(
 
   const recommended = response.data.recommendedRouteId ?? null;
   return {
+    travelMode: request.travelMode ?? 'DRIVE',
     routes: withCoordinates(response.data.routes, recommended),
     recommendedRouteId: recommended,
     aiExplanation: response.data.aiExplanation ?? null,
@@ -273,7 +275,11 @@ const MAX_HEAT_CELLS = 1200;
  * Safety heatmap for the area around a journey. The grid step is chosen so the map never has to
  * draw more than ~1200 cells. Colours are model assessments, not guarantees.
  */
-export async function getHeatmap(points: Coordinate[], hour?: number): Promise<HeatmapData> {
+export async function getHeatmap(
+  points: Coordinate[],
+  hour?: number,
+  travelMode: 'DRIVE' | 'WALK' = 'DRIVE',
+): Promise<HeatmapData> {
   const lats = points.map((p) => p.latitude);
   const lngs = points.map((p) => p.longitude);
   const pad = 0.01; // ~1.1 km of context around the trip
@@ -289,7 +295,7 @@ export async function getHeatmap(points: Coordinate[], hour?: number): Promise<H
   const response = await api.get<{
     stepMeters: number;
     cells: HeatmapData['cells'];
-  }>('/safety/heatmap', { params: { minLat, maxLat, minLng, maxLng, stepMeters, ...(hour !== undefined ? { hour } : {}) } });
+  }>('/safety/heatmap', { params: { minLat, maxLat, minLng, maxLng, stepMeters, travelMode, ...(hour !== undefined ? { hour } : {}) } });
 
   const halfLat = response.data.stepMeters / 111320 / 2;
   const halfLng = halfLat / Math.cos(((minLat + maxLat) / 2) * (Math.PI / 180));

@@ -20,7 +20,7 @@ python -m pytest                                  # tests
 Nearby help slightly lowers risk and adds two ML features, so retrain after adding the file.
 
 ## Building a dataset from local news (2025-2026)
-`python -m training.news_collect` -> review `data/news/candidates.csv` by hand -> `python -m training.news_build`.
+One-off: `python -m training.build_gazetteer` (all places of the 3 districts). Then `python -m training.news_collect` -> review `data/news/candidates.csv` by hand -> `python -m training.news_build`.
 Read `../docs/NEWS_DATA_GUIDE.md` first (rules, privacy, how to measure reviewer agreement).
 
 ## No Tamil Nadu incident data yet?

@@ -26,7 +26,7 @@ const DEFAULTS = {
   dirtyJump: 10, // smaller jump counts when a new report just landed nearby
   minImprovement: 10, // an alternative must be at least this many risk points better
   nearReportMeters: 400,
-  assumedSpeedMps: 8,
+  assumedSpeedMps: { DRIVE: 8, WALK: 1.4 },
 };
 
 function lookaheadFrom(coords, fromIndex, position, maxMeters) {
@@ -55,6 +55,7 @@ function createMonitor({ planner, journeyStore, now = () => Date.now(), options 
     const state = {
       id,
       coords: coords.length >= 2 ? coords : [],
+      mode: journey.travelMode === "WALK" ? "WALK" : "DRIVE",
       destination: { latitude: journey.destination.latitude, longitude: journey.destination.longitude },
       progressIndex: 0,
       offRouteCount: 0,
@@ -89,9 +90,9 @@ function createMonitor({ planner, journeyStore, now = () => Date.now(), options 
   }
 
   async function offerAlternatives(state, position, reason, currentRoute, emit) {
-    const alternatives = await planner.getRouteAlternatives(position, state.destination);
+    const alternatives = await planner.getRouteAlternatives(position, state.destination, state.mode);
     const candidates = currentRoute ? [currentRoute, ...alternatives] : alternatives;
-    const plan = await planner.assessAndMerge(candidates, planner.currentHour());
+    const plan = await planner.assessAndMerge(candidates, planner.currentHour(), state.mode);
     if (!plan.aiStatus?.available) return null;
 
     const recommended = plan.routes.find((r) => r.id === plan.recommendedRouteId);
@@ -122,12 +123,13 @@ function createMonitor({ planner, journeyStore, now = () => Date.now(), options 
       id: "current",
       name: "Current route",
       distanceMeters: Math.round(remaining.meters),
-      durationSeconds: Math.round(remaining.meters / cfg.assumedSpeedMps),
+      durationSeconds: Math.round(remaining.meters / cfg.assumedSpeedMps[state.mode]),
       coordinates: remaining.path,
     };
     const aheadPlan = await planner.assessAndMerge(
       [{ ...currentRoute, coordinates: ahead.path, distanceMeters: Math.round(ahead.meters) }],
       planner.currentHour(),
+      state.mode,
     );
     state.lastAssessAt = now();
     state.lastAssessPos = position;

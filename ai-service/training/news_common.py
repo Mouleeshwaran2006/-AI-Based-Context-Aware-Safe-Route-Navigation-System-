@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import html
 import re
 import urllib.parse
@@ -54,7 +55,9 @@ def suggest(text: str) -> Dict[str, Any]:
     """Suggested category / severity / sensitivity for a headline (a hint for the reviewer only)."""
     low = text.lower()
     matched = [k for k in RELEVANCE_KEYWORDS if k in low or k in text]
-    if not matched or any(x in low for x in EXCLUDE_KEYWORDS):
+    if matched and any(x in low for x in EXCLUDE_KEYWORDS):
+        return {"matched": [], "category": "", "severity": "", "sensitive": False, "excluded": True}
+    if not matched:
         return {"matched": [], "category": "", "severity": "", "sensitive": False}
     for category, severity, sensitive, keywords in CATEGORY_RULES:
         if any(k in low or k in text for k in keywords):
@@ -87,6 +90,56 @@ def find_area(text: str, gazetteer: List[Tuple[str, str]]) -> str:
                 return canonical
         elif needle in text:
             return canonical
+    return ""
+
+
+PLACE_PRECISION_M = {  # how uncertain "somewhere in this named place" is, by OpenStreetMap place type
+    "hamlet": 500, "neighbourhood": 600, "quarter": 600, "village": 800, "suburb": 1000, "locality": 1000,
+    "town": 2500, "city": 4000,
+}
+DEFAULT_PLACE_PRECISION_M = 1200
+
+
+def load_region(name: str = "chennai-region", path: Path = Path("data/news/regions.json")) -> Dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))[name]
+
+
+def default_gazetteer_path(folder: Path = Path("data/news")) -> Path:
+    """The full OpenStreetMap-built gazetteer if you have made it, otherwise the small starter list."""
+    full = folder / "gazetteer_chennai_region.csv"
+    return full if full.exists() else folder / "gazetteer_chennai.csv"
+
+
+def load_places(path: Path) -> Dict[str, Dict[str, Any]]:
+    """canonical name -> {district, lat, lon, tamil, kind}. Rows without coordinates are still returned."""
+    places: Dict[str, Dict[str, Any]] = {}
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        lines = [line for line in handle if line.strip() and not line.lstrip().startswith("#")]
+    for row in csv.DictReader(lines):
+        name = (row.get("name") or "").strip()
+        if not name or name in places:
+            continue
+        try:
+            lat, lng = float(row["lat"]), float(row["lon"])
+        except (KeyError, TypeError, ValueError):
+            lat = lng = None
+        places[name] = {
+            "district": (row.get("district") or "").strip(), "lat": lat, "lon": lng,
+            "tamil": (row.get("tamil") or "").strip(), "kind": (row.get("kind") or "").strip(),
+        }
+    return places
+
+
+def find_district(text: str, region: Dict[str, Any]) -> str:
+    """Which of the region's districts does this text name? (English or Tamil alias)"""
+    low = text.lower()
+    for district, info in region["districts"].items():
+        for alias in info["aliases"]:
+            if alias.isascii():
+                if re.search(r"(?<![a-z])" + re.escape(alias.lower()) + r"(?![a-z])", low):
+                    return district
+            elif alias in text:
+                return district
     return ""
 
 
@@ -175,6 +228,29 @@ def parse_feed(xml_bytes: bytes) -> List[Dict[str, Any]]:
                 "outlet_hint": clean_text(fields.get("source", "")),
             }
         )
+    return entries
+
+
+def parse_news_sitemap(xml_bytes: bytes) -> List[Dict[str, Any]]:
+    """Google-News style sitemaps (<url><loc/><news:news>...). Many sites without RSS publish one; they list
+    the last ~2 days of articles with title, date and publication name."""
+    root = ET.fromstring(xml_bytes)
+    entries: List[Dict[str, Any]] = []
+    for url in (n for n in root.iter() if _local(n.tag) == "url"):
+        loc, title, published, outlet = "", "", None, ""
+        for node in url.iter():
+            name = _local(node.tag)
+            text = (node.text or "").strip()
+            if name == "loc" and not loc:
+                loc = text
+            elif name == "title" and not title:
+                title = clean_text(text)
+            elif name == "publication_date" and published is None:
+                published = parse_datetime(text)
+            elif name == "name" and not outlet:
+                outlet = clean_text(text)
+        if loc and title:
+            entries.append({"title": title, "link": loc, "published": published, "summary": "", "outlet_hint": outlet})
     return entries
 
 

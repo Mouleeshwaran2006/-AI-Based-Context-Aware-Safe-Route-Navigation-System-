@@ -1,25 +1,142 @@
 {
-  "_note": "Only feeds that publishers themselves provide (checked Dec 2026). Add more with the same shape. type is rss (RSS/Atom/YouTube channel feeds) or google_news (month-by-month search backfill, DISABLED by default: read docs/NEWS_DATA_GUIDE.md first).",
+  "_note": "Feeds the publishers themselves provide. scope: local = a city edition, keep everything relevant; state = statewide, keep only stories that name a place or district of the project. type: rss | news_sitemap | google_news (month-by-month backfill, off by default: read docs/NEWS_DATA_GUIDE.md first). Read each publisher's terms before enabling a feed.",
   "feeds": [
-    { "name": "The Hindu - Chennai", "outlet": "The Hindu", "type": "rss", "enabled": true,
-      "url": "https://www.thehindu.com/news/cities/chennai/feeder/default.rss" },
-    { "name": "Times of India - Chennai", "outlet": "Times of India", "type": "rss", "enabled": true,
-      "url": "https://timesofindia.indiatimes.com/rssfeeds/2950623.cms" },
-    { "name": "DT Next - Chennai", "outlet": "DT Next", "type": "rss", "enabled": true,
-      "url": "https://www.dtnext.in/api/v1/collections/newschennai-news.rss" },
-    { "name": "DT Next - Tamil Nadu", "outlet": "DT Next", "type": "rss", "enabled": true,
-      "url": "https://www.dtnext.in/api/v1/collections/newstamilnadu-news.rss" },
-    { "name": "The Hindu - Coimbatore", "outlet": "The Hindu", "type": "rss", "enabled": false,
-      "url": "https://www.thehindu.com/news/cities/Coimbatore/feeder/default.rss" },
-    { "name": "The Hindu - Madurai", "outlet": "The Hindu", "type": "rss", "enabled": false,
-      "url": "https://www.thehindu.com/news/cities/Madurai/feeder/default.rss" },
-    { "name": "The Hindu - Tiruchirappalli", "outlet": "The Hindu", "type": "rss", "enabled": false,
-      "url": "https://www.thehindu.com/news/cities/Tiruchirapalli/feeder/default.rss" },
-    { "name": "Backfill: Chennai chain snatching", "type": "google_news", "enabled": false,
-      "query": "Chennai chain snatching" },
-    { "name": "Backfill: Chennai women harassment", "type": "google_news", "enabled": false,
-      "query": "Chennai woman molested OR harassed OR stalked" },
-    { "name": "Backfill: Chennai robbery", "type": "google_news", "enabled": false,
-      "query": "Chennai woman robbed OR attacked" }
+    {
+      "name": "The Hindu - Chennai",
+      "outlet": "The Hindu",
+      "type": "rss",
+      "enabled": true,
+      "url": "https://www.thehindu.com/news/cities/chennai/feeder/default.rss",
+      "scope": "local"
+    },
+    {
+      "name": "The Hindu - Tamil Nadu",
+      "outlet": "The Hindu",
+      "type": "rss",
+      "enabled": true,
+      "url": "https://www.thehindu.com/news/national/tamil-nadu/feeder/default.rss",
+      "scope": "state"
+    },
+    {
+      "name": "Times of India - Chennai",
+      "outlet": "Times of India",
+      "type": "rss",
+      "enabled": false,
+      "url": "https://timesofindia.indiatimes.com/rssfeeds/2950623.cms",
+      "terms_note": "Times of India's RSS terms allow PERSONAL use only and forbid hosting or aggregating its feeds without consent. Enable only after reading them, keep the sheet private, never publish headlines.",
+      "scope": "local"
+    },
+    {
+      "name": "Times of India - Coimbatore",
+      "outlet": "Times of India",
+      "type": "rss",
+      "enabled": false,
+      "url": "https://timesofindia.indiatimes.com/rssfeeds/7503091.cms",
+      "terms_note": "Personal use only (see the Chennai entry).",
+      "scope": "local"
+    },
+    {
+      "name": "DT Next - Chennai",
+      "outlet": "DT Next",
+      "type": "rss",
+      "enabled": true,
+      "url": "https://www.dtnext.in/api/v1/collections/newschennai-news.rss",
+      "scope": "local"
+    },
+    {
+      "name": "DT Next - Tamil Nadu",
+      "outlet": "DT Next",
+      "type": "rss",
+      "enabled": true,
+      "url": "https://www.dtnext.in/api/v1/collections/newstamilnadu-news.rss",
+      "scope": "state"
+    },
+    {
+      "name": "The Hindu - Coimbatore",
+      "outlet": "The Hindu",
+      "type": "rss",
+      "enabled": false,
+      "url": "https://www.thehindu.com/news/cities/Coimbatore/feeder/default.rss",
+      "scope": "local"
+    },
+    {
+      "name": "The Hindu - Madurai",
+      "outlet": "The Hindu",
+      "type": "rss",
+      "enabled": false,
+      "url": "https://www.thehindu.com/news/cities/Madurai/feeder/default.rss",
+      "scope": "local"
+    },
+    {
+      "name": "The Hindu - Tiruchirappalli",
+      "outlet": "The Hindu",
+      "type": "rss",
+      "enabled": false,
+      "url": "https://www.thehindu.com/news/cities/Tiruchirapalli/feeder/default.rss",
+      "scope": "local"
+    },
+    {
+      "name": "Backfill: Chennai chain snatching",
+      "type": "google_news",
+      "enabled": false,
+      "query": "(Chennai) chain snatching"
+    },
+    {
+      "name": "Backfill: Chennai women harassment",
+      "type": "google_news",
+      "enabled": false,
+      "query": "(Chennai) woman molested OR harassed OR stalked"
+    },
+    {
+      "name": "Backfill: Chennai robbery and attacks",
+      "type": "google_news",
+      "enabled": false,
+      "query": "(Chennai) woman robbed OR attacked"
+    },
+    {
+      "name": "Backfill: Chengalpattu chain snatching",
+      "type": "google_news",
+      "enabled": false,
+      "query": "(Chengalpattu OR Chengalpet OR Tambaram OR Guduvanchery OR Pallavaram) chain snatching"
+    },
+    {
+      "name": "Backfill: Chengalpattu women harassment",
+      "type": "google_news",
+      "enabled": false,
+      "query": "(Chengalpattu OR Chengalpet OR Tambaram OR Guduvanchery OR Pallavaram) woman molested OR harassed OR stalked"
+    },
+    {
+      "name": "Backfill: Chengalpattu robbery and attacks",
+      "type": "google_news",
+      "enabled": false,
+      "query": "(Chengalpattu OR Chengalpet OR Tambaram OR Guduvanchery OR Pallavaram) woman robbed OR attacked"
+    },
+    {
+      "name": "Backfill: Kancheepuram chain snatching",
+      "type": "google_news",
+      "enabled": false,
+      "query": "(Kancheepuram OR Kanchipuram OR Sriperumbudur OR Walajabad) chain snatching"
+    },
+    {
+      "name": "Backfill: Kancheepuram women harassment",
+      "type": "google_news",
+      "enabled": false,
+      "query": "(Kancheepuram OR Kanchipuram OR Sriperumbudur OR Walajabad) woman molested OR harassed OR stalked"
+    },
+    {
+      "name": "Backfill: Kancheepuram robbery and attacks",
+      "type": "google_news",
+      "enabled": false,
+      "query": "(Kancheepuram OR Kanchipuram OR Sriperumbudur OR Walajabad) woman robbed OR attacked"
+    },
+    {
+      "name": "DT Next - news sitemap",
+      "outlet": "DT Next",
+      "type": "news_sitemap",
+      "enabled": false,
+      "scope": "state",
+      "url": "https://www.dtnext.in/news_sitemap.xml",
+      "terms_note": "A Google-News style sitemap (titles, dates and links of recent articles). Off by default: it duplicates the RSS feeds; useful as a model for sites WITHOUT RSS that publish a news sitemap."
+    }
   ]
 }

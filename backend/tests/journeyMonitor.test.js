@@ -16,13 +16,19 @@ const at = (i, northMeters = 0, accuracy = 5) => ({
   accuracy,
 });
 
-function harness({ planResult, options } = {}) {
+function harness({ planResult, options, travelMode } = {}) {
   let clock = 1_000_000;
+  const seen = {};
   const events = [];
   const planner = {
     currentHour: () => 22,
-    getRouteAlternatives: async () => [{ id: "route-1", name: "Route A", distanceMeters: 2000, durationSeconds: 300, coordinates: road.slice(10), encodedPolyline: "x" }],
-    assessAndMerge: async (routes) => {
+    getRouteAlternatives: async (_from, _to, mode) => {
+      seen.alternativesMode = mode;
+      return [{ id: "route-1", name: "Route A", distanceMeters: 2000, durationSeconds: 300, coordinates: road.slice(10), encodedPolyline: "x" }];
+    },
+    _unused: async () => [{ id: "route-1", name: "Route A", distanceMeters: 2000, durationSeconds: 300, coordinates: road.slice(10), encodedPolyline: "x" }],
+    assessAndMerge: async (routes, _hour, mode) => {
+      seen.assessMode = mode;
       if (typeof planResult === "function") return planResult(routes);
       return { aiStatus: { available: true }, recommendedRouteId: routes[0].id, aiExplanation: "ok", routes: routes.map((r) => ({ ...r, riskScore: 20, safetyScore: 80, riskLevel: "LOWER", warnings: [] })) };
     },
@@ -30,9 +36,9 @@ function harness({ planResult, options } = {}) {
   const completed = [];
   const store = { markCompleted: async (id) => completed.push(id), saveLocation: async () => {} };
   const monitor = createMonitor({ planner, journeyStore: store, now: () => clock, options });
-  monitor.register(journey);
+  monitor.register({ ...journey, travelMode });
   const emit = (event, payload) => events.push({ event, payload });
-  return { monitor, events, completed, emit, tick: (ms) => (clock += ms) };
+  return { monitor, events, completed, emit, seen, tick: (ms) => (clock += ms) };
 }
 const names = (events) => events.map((e) => e.event);
 
@@ -143,4 +149,17 @@ test("AI service outage never crashes monitoring or fabricates alerts", async ()
   await h.monitor.handleLocation("j1", at(5), h.emit);
   assert.ok(!names(h.events).includes("route:risk_update"));
   assert.ok(!names(h.events).includes("route:alternatives"));
+});
+
+test("a walking journey keeps WALK mode when it looks for alternatives", async () => {
+  const h = harness({ travelMode: "WALK" });
+  for (let i = 5; i < 8; i += 1) await h.monitor.handleLocation("j1", at(i, 300), h.emit);
+  assert.equal(h.seen.alternativesMode, "WALK");
+  assert.equal(h.seen.assessMode, "WALK");
+});
+
+test("journeys default to DRIVE", async () => {
+  const h = harness();
+  for (let i = 5; i < 8; i += 1) await h.monitor.handleLocation("j1", at(i, 300), h.emit);
+  assert.equal(h.seen.alternativesMode, "DRIVE");
 });

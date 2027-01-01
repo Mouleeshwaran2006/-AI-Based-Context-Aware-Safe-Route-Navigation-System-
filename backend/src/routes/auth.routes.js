@@ -51,7 +51,7 @@ router.put(
   requireAuth,
   validate(deviceToken),
   asyncHandler(async (req, res) => {
-    await User.updateOne({ _id: req.user._id }, { $set: { fcmToken: req.body.token } });
+    await User.updateOne({ _id: req.user._id }, { $set: { pushToken: req.body.token } });
     res.json({ success: true });
   }),
 );

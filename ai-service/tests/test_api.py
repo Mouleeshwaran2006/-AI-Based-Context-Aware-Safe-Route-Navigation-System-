@@ -95,3 +95,12 @@ def test_verified_incidents_raise_risk(client):
     near["verifiedIncidents"] = [{**incident, "latitude": 13.04 + i * 0.004, "longitude": 80.23 + i * 0.004} for i in range(3)]
     after = client.post("/assess-route", json=near).json()
     assert max(r["riskScore"] for r in after["routes"]) >= base
+
+
+def test_travel_mode_is_accepted_validated_and_echoed(client):
+    walk = client.post("/assess-route", json=body(travelMode="WALK"))
+    assert walk.status_code == 200 and walk.json()["travelMode"] == "WALK"
+    assert client.post("/assess-route", json=body()).json()["travelMode"] == "DRIVE"
+    assert client.post("/assess-route", json=body(travelMode="FLY")).status_code == 422
+    grid = client.get("/risk-grid", params={"min_lat": 13.0, "min_lng": 80.2, "max_lat": 13.02, "max_lng": 80.22, "step_m": 500, "travel_mode": "WALK"})
+    assert grid.status_code == 200

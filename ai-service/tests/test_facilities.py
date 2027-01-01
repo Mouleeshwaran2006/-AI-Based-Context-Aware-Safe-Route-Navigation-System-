@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import numpy as np
 
@@ -7,7 +6,7 @@ from app.data_loader import normalise_record
 from app.facilities import FacilitySet, load_facilities
 from app.features import FEATURE_NAMES, compute_point_features
 from app.risk_model import IncidentSet, RuleBasedRiskModel, assess_route
-from training.fetch_facilities import build_query, import_kml, parse_overpass
+from training.fetch_facilities import build_query, parse_overpass
 
 START = (13.0600, 80.2500)
 END = (13.0600, 80.2800)
@@ -99,17 +98,49 @@ def test_overpass_parsing_and_query():
     assert "12.9,80.1,13.2,80.35" in q and '"amenity"="police"' in q and "out center" in q
 
 
-def test_kml_import(tmp_path):
-    kml = tmp_path / "stations.kml"
-    kml.write_text(
-        """<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
-        <Placemark><name>Central Station</name><Point><coordinates>80.2707,13.0827,0</coordinates></Point></Placemark>
-        <Placemark><name>Dup</name><Point><coordinates>80.2707,13.0827,0</coordinates></Point></Placemark>
-        </Document></kml>""",
+def test_import_csv_with_flexible_column_names(tmp_path):
+    from training.fetch_facilities import import_file
+
+    f = tmp_path / "ps.csv"
+    f.write_text("Police Station,Lat,Lon\nT Nagar PS,13.04,80.23\nBroken,abc,80.1\nAdyar PS,13.0,80.25\n", encoding="utf-8")
+    recs = import_file(f, "police")
+    assert [r["name"] for r in recs] == ["T Nagar PS", "Adyar PS"]
+    assert recs[0]["type"] == "police" and recs[1]["longitude"] == 80.25
+
+
+def test_import_kml_points(tmp_path):
+    from training.fetch_facilities import import_file
+
+    f = tmp_path / "ps.kml"
+    f.write_text(
+        '<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+        "<Placemark><name>Mylapore PS</name><Point><coordinates>80.2707,13.0339,0</coordinates></Point></Placemark>"
+        "<Placemark><name>No point</name></Placemark>"
+        "<Placemark><name>Bad</name><Point><coordinates>x,y</coordinates></Point></Placemark>"
+        "</Document></kml>",
         encoding="utf-8",
     )
-    records = import_kml(kml, "police")
-    assert len(records) == 1
-    assert records[0]["name"] == "Central Station"
-    assert records[0]["latitude"] == 13.0827
-    assert records[0]["longitude"] == 80.2707
+    recs = import_file(f, "police")
+    assert len(recs) == 1
+    assert recs[0]["name"] == "Mylapore PS"
+    assert (recs[0]["latitude"], recs[0]["longitude"]) == (13.0339, 80.2707)  # KML is lng,lat
+
+
+def test_import_rejects_unknown_type_and_format(tmp_path):
+    import pytest
+    from training.fetch_facilities import import_file
+
+    f = tmp_path / "x.txt"
+    f.write_text("hi")
+    with pytest.raises(ValueError):
+        import_file(f, "police")
+    with pytest.raises(ValueError):
+        import_file(f, "bank")
+
+
+def test_city_presets_are_valid_boxes():
+    from training.fetch_facilities import CITY_BBOXES
+
+    assert "chennai" in CITY_BBOXES
+    for s, w, n, e in CITY_BBOXES.values():
+        assert s < n and w < e

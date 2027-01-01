@@ -277,7 +277,7 @@ def test_build_rejects_with_clear_reasons_and_ignores_unreviewed_rows():
     records, rejected, card = run_build(rows)
     reasons = {r["id"]: r["reason"] for r in rejected}
     assert "outside" in reasons["1"] and "category must be" in reasons["2"] and "could not find the place" in reasons["3"]
-    assert "outside the city" in reasons["4"] and "incident_date" in reasons["5"] and "severity" in reasons["6"]
+    assert "outside the project area" in reasons["4"] and "incident_date" in reasons["5"] and "severity" in reasons["6"]
     assert set(reasons) == {"1", "2", "3", "4", "5", "6"}, "rows 7 and 8 were not included, so they are not even counted"
     assert len(records) == 1 and records[0]["timestamp"] == "2025-07-07"
     assert card["counts"]["reviewedYes"] == 7 and card["counts"]["datesTakenFromPublication"] == 1
@@ -363,7 +363,7 @@ def test_an_unreachable_lookup_service_stops_the_build_and_writes_nothing(tmp_pa
     cand = tmp_path / "c.csv"
     cand.write_text("id,url,include,category,severity,incident_date,area\n1,https://x,yes,theft,2,2025-03-10,Adyar\n", encoding="utf-8")
     out = tmp_path / "incidents.csv"
-    monkeypatch.setattr(sys, "argv", ["news_build", "--input", str(cand), "--output", str(out), "--rejected", str(tmp_path / "rej.csv"), "--geocode-cache", str(tmp_path / "gc.json")])
+    monkeypatch.setattr(sys, "argv", ["news_build", "--input", str(cand), "--output", str(out), "--rejected", str(tmp_path / "rej.csv"), "--geocode-cache", str(tmp_path / "gc.json"), "--gazetteer", str(ROOT / "data" / "news" / "gazetteer_chennai.csv")])
     with pytest.raises(SystemExit) as stop:
         nb.main()
     assert "Nothing was written" in str(stop.value)

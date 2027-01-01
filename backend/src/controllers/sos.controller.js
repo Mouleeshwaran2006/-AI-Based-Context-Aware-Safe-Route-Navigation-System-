@@ -4,7 +4,7 @@ const Journey = require("../models/Journey");
 const User = require("../models/User");
 const ApiError = require("../utils/ApiError");
 const asyncHandler = require("../utils/asyncHandler");
-const { sendPushToToken } = require("../services/notification.service");
+const { sendPushToToken, DeviceNotRegisteredError } = require("../services/notification.service");
 
 const REPEAT_WINDOW_MS = 2 * 60 * 1000;
 
@@ -22,10 +22,10 @@ async function notifyContacts(user, sos, contacts) {
   for (const contact of contacts) {
     const entry = { contactId: contact._id, name: contact.name, phone: contact.phone, channel: "sms", status: "pending_device_sms" };
     const key = User.toPhoneKey(contact.phone);
-    const registered = key ? await User.findOne({ phoneKey: key }).select("+fcmToken") : null;
-    if (registered?.fcmToken) {
+    const registered = key ? await User.findOne({ phoneKey: key, _id: { $ne: user._id } }).select("+pushToken") : null;
+    if (registered?.pushToken) {
       try {
-        await sendPushToToken(registered.fcmToken, {
+        await sendPushToToken(registered.pushToken, {
           title: "EMERGENCY ALERT",
           body: `${user.displayName || "Your contact"} needs help. Tap to see their location.`,
           data: { type: "sos", sosId: sos._id, shareUrl: sos.shareUrl },
@@ -36,6 +36,9 @@ async function notifyContacts(user, sos, contacts) {
         entry.channel = "push";
         entry.status = "failed";
         entry.error = String(error.message || error).slice(0, 200);
+        if (error instanceof DeviceNotRegisteredError) {
+          await User.updateOne({ _id: registered._id }, { $unset: { pushToken: 1 } }); // app was uninstalled
+        }
       }
     }
     results.push(entry);

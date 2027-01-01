@@ -13,6 +13,7 @@ import {
 import { useRouter } from 'expo-router';
 
 import BottomNavigation from '../components/common/BottomNavigation';
+import PhotoUploadCard from '../components/photos/PhotoUploadCard';
 import { auth } from '../services/auth';
 import { requestCurrentLocation } from '../services/location';
 import { submitIncidentReport } from '../services/routes';
@@ -146,6 +147,8 @@ export default function SafetyScreen() {
             </Text>
           </Pressable>
         </View>
+
+        <PhotoUploadCard />
 
         <View style={styles.emergencyCard}>
           <Text style={styles.emergencyTitle}>
