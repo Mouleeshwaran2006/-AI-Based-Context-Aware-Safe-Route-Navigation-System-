@@ -4,7 +4,7 @@ const environment = require("../config/environment");
 const UNAVAILABLE_MESSAGE =
   "Safety scoring is temporarily unavailable, so routes are shown without safety scores. Use extra caution.";
 
-async function assessRoutes(routes, { hour, crowdReports = [], verifiedIncidents = [] } = {}) {
+async function assessRoutes(routes, { hour, travelMode = "DRIVE", crowdReports = [], verifiedIncidents = [] } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (environment.aiServiceApiKey) headers["X-Internal-Key"] = environment.aiServiceApiKey;
 
@@ -21,6 +21,7 @@ async function assessRoutes(routes, { hour, crowdReports = [], verifiedIncidents
           coordinates: r.coordinates,
         })),
         hour,
+        travelMode,
         crowdReports,
         verifiedIncidents,
       }),
@@ -87,7 +88,7 @@ async function fetchDatasetIncidents(limit = 200) {
   }
 }
 
-async function fetchRiskGrid({ minLat, minLng, maxLat, maxLng, stepMeters, hour }) {
+async function fetchRiskGrid({ minLat, minLng, maxLat, maxLng, stepMeters, hour, travelMode = "DRIVE" }) {
   const url = new URL(`${environment.aiServiceUrl}/risk-grid`);
   url.searchParams.set("min_lat", minLat);
   url.searchParams.set("min_lng", minLng);
@@ -95,6 +96,7 @@ async function fetchRiskGrid({ minLat, minLng, maxLat, maxLng, stepMeters, hour 
   url.searchParams.set("max_lng", maxLng);
   url.searchParams.set("step_m", stepMeters);
   if (Number.isInteger(hour)) url.searchParams.set("hour", hour);
+  url.searchParams.set("travel_mode", travelMode);
   const headers = environment.aiServiceApiKey ? { "X-Internal-Key": environment.aiServiceApiKey } : {};
   try {
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(environment.aiTimeoutMs) });

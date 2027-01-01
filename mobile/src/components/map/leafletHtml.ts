@@ -15,6 +15,7 @@ export type MapStatePayload = {
   destination: { latitude: number; longitude: number } | null;
   current: { latitude: number; longitude: number } | null;
   selectedRouteId: string | null;
+  photos?: { key: string; items: Array<{ id: string; latitude: number; longitude: number }> } | null;
   heat?: {
     id: string;
     halfLat: number;
@@ -44,6 +45,7 @@ export function buildMapHtml(tileUrl: string = DEFAULT_TILE_URL): string {
   .pin { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
   .pin.origin { background: #087F6B; }
   .pin.dest { background: #C83E42; }
+  .cam { width: 26px; height: 26px; line-height: 26px; text-align: center; font-size: 14px; background: #fff; border-radius: 50%; border: 2px solid #183D34; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
   .pin.me { background: #0066FF; box-shadow: 0 0 0 6px rgba(0,102,255,.2), 0 1px 4px rgba(0,0,0,.45); }
   #msg { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 999; background: #fff; color: #183D34; font: 12px sans-serif; padding: 6px 10px; border-radius: 8px; display: none; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 </style>
@@ -78,6 +80,8 @@ export function buildMapHtml(tileUrl: string = DEFAULT_TILE_URL): string {
   layer.on('tileload', function () { document.getElementById('msg').style.display = 'none'; });
 
   var heatLayer = L.layerGroup().addTo(map);
+  var photoLayer = L.layerGroup().addTo(map);
+  var lastPhotoKey = null;
   var overlay = L.layerGroup().addTo(map);
   var lastFitKey = null;
   var lastHeatId = null;
@@ -104,8 +108,25 @@ export function buildMapHtml(tileUrl: string = DEFAULT_TILE_URL): string {
     heatLayer.eachLayer(function (layer) { layer.bringToBack(); });
   }
 
+  // Camera pins for approved community photos; redrawn only when the set of photos changes
+  function drawPhotos(photos) {
+    var key = photos ? photos.key : null;
+    if (key === lastPhotoKey) return;
+    lastPhotoKey = key;
+    photoLayer.clearLayers();
+    if (!photos) return;
+    photos.items.forEach(function (p) {
+      var m = L.marker([p.latitude, p.longitude], {
+        icon: L.divIcon({ className: '', html: '<div class="cam">\uD83D\uDCF7</div>', iconSize: [26, 26], iconAnchor: [13, 13] }),
+        zIndexOffset: 500
+      }).addTo(photoLayer);
+      m.on('click', function () { send({ type: 'photoSelect', id: p.id }); });
+    });
+  }
+
   function update(state) {
     drawHeat(state.heat || null);
+    drawPhotos(state.photos || null);
     overlay.clearLayers();
     var bounds = [];
 

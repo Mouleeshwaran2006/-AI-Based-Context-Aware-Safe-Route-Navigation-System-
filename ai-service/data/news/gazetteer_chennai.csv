@@ -1,65 +1,78 @@
-# Starter list of Chennai localities used to suggest an area from a headline (English + Tamil spelling).
-# Coordinates are NOT stored here: they are looked up from OpenStreetMap when the dataset is built.
-# Extend it freely. Ask a Tamil speaker to check the Tamil spellings.
-name,tamil
-Adyar,அடையாறு
-Alandur,ஆலந்தூர்
-Alwarpet,ஆழ்வார்ப்பேட்டை
-Ambattur,அம்பத்தூர்
-Anna Nagar,அண்ணா நகர்
-Ashok Nagar,அசோக் நகர்
-Avadi,ஆவடி
-Besant Nagar,பெசன்ட் நகர்
-Broadway,பிராட்வே
-Chetpet,சேத்துப்பட்டு
-Chromepet,குரோம்பேட்டை
-Egmore,எழும்பூர்
-Ennore,எண்ணூர்
-Guindy,கிண்டி
-Kelambakkam,கேளம்பாக்கம்
-Kilpauk,கீழ்ப்பாக்கம்
-Kodambakkam,கோடம்பாக்கம்
-Kolathur,கொளத்தூர்
-Kotturpuram,கோட்டூர்புரம்
-Koyambedu,கோயம்பேடு
-Madhavaram,மாதவரம்
-Mandaveli,மந்தைவெளி
-Manali,மணலி
-Marina,மெரினா
-Medavakkam,மேடவாக்கம்
-Mogappair,மொகப்பேர்
-Mylapore,மயிலாப்பூர்
-Nandanam,நந்தனம்
-Nanganallur,நங்கநல்லூர்
-Navalur,நாவலூர்
-Nungambakkam,நுங்கம்பாக்கம்
-Pallavaram,பல்லாவரம்
-Pallikaranai,பள்ளிக்கரணை
-Perambur,பெரம்பூர்
-Perungalathur,பெருங்களத்தூர்
-Perungudi,பெருங்குடி
-Poonamallee,பூந்தமல்லி
-Porur,போரூர்
-Purasawalkam,புரசைவாக்கம்
-Red Hills,செங்குன்றம்
-Royapettah,ராயப்பேட்டை
-Saidapet,சைதாப்பேட்டை
-Sholinganallur,சோழிங்கநல்லூர்
-Siruseri,சிறுசேரி
-T Nagar,தி.நகர்
-Tambaram,தாம்பரம்
-Teynampet,தேனாம்பேட்டை
-Thiruvanmiyur,திருவான்மியூர்
-Thiruvottiyur,திருவொற்றியூர்
-Thoraipakkam,துரைப்பாக்கம்
-Tondiarpet,தண்டையார்பேட்டை
-Triplicane,திருவல்லிக்கேணி
-Vadapalani,வடபழனி
-Valasaravakkam,வளசரவாக்கம்
-Velachery,வேளச்சேரி
-Villivakkam,வில்லிவாக்கம்
-Virugambakkam,விருகம்பாக்கம்
-Washermanpet,வண்ணாரப்பேட்டை
-West Mambalam,மேற்கு மாம்பலம்
-Mambalam,மாம்பலம்
-Chennai Central,சென்ட்ரல்
+# STARTER list (names only, written from memory). The complete list with coordinates comes from OpenStreetMap:
+#   python -m training.build_gazetteer      (writes gazetteer_chennai_region.csv, which the tools then prefer)
+# A blank district means 'not sure': check it. Avadi and Poonamallee are in Tiruvallur district, so they are not listed.
+name,tamil,district
+Chengalpattu,செங்கல்பட்டு,Chengalpattu
+Chromepet,குரோம்பேட்டை,Chengalpattu
+Guduvanchery,கூடுவாஞ்சேரி,Chengalpattu
+Kelambakkam,கேளம்பாக்கம்,Chengalpattu
+Kovalam,கோவளம்,Chengalpattu
+Madurantakam,மதுராந்தகம்,Chengalpattu
+Mahabalipuram,மகாபலிபுரம்,Chengalpattu
+Maraimalai Nagar,மறைமலை நகர்,Chengalpattu
+Navalur,நாவலூர்,Chengalpattu
+Pallavaram,பல்லாவரம்,Chengalpattu
+Perungalathur,பெருங்களத்தூர்,Chengalpattu
+Singaperumal Koil,சிங்கபெருமாள் கோயில்,Chengalpattu
+Siruseri,சிறுசேரி,Chengalpattu
+Tambaram,தாம்பரம்,Chengalpattu
+Thiruporur,திருப்போரூர்,Chengalpattu
+Urapakkam,ஊரப்பாக்கம்,Chengalpattu
+Vandalur,வண்டலூர்,Chengalpattu
+Adyar,அடையாறு,Chennai
+Alandur,ஆலந்தூர்,Chennai
+Alwarpet,ஆழ்வார்ப்பேட்டை,Chennai
+Ambattur,அம்பத்தூர்,Chennai
+Anna Nagar,அண்ணா நகர்,Chennai
+Ashok Nagar,அசோக் நகர்,Chennai
+Besant Nagar,பெசன்ட் நகர்,Chennai
+Broadway,பிராட்வே,Chennai
+Chennai Central,சென்ட்ரல்,Chennai
+Chetpet,சேத்துப்பட்டு,Chennai
+Egmore,எழும்பூர்,Chennai
+Ennore,எண்ணூர்,Chennai
+Guindy,கிண்டி,Chennai
+Kilpauk,கீழ்ப்பாக்கம்,Chennai
+Kodambakkam,கோடம்பாக்கம்,Chennai
+Kolathur,கொளத்தூர்,Chennai
+Kotturpuram,கோட்டூர்புரம்,Chennai
+Madhavaram,மாதவரம்,Chennai
+Mambalam,மாம்பலம்,Chennai
+Manali,மணலி,Chennai
+Mandaveli,மந்தைவெளி,Chennai
+Marina,மெரினா,Chennai
+Mogappair,மொகப்பேர்,Chennai
+Mylapore,மயிலாப்பூர்,Chennai
+Nandanam,நந்தனம்,Chennai
+Nanganallur,நங்கநல்லூர்,Chennai
+Nungambakkam,நுங்கம்பாக்கம்,Chennai
+Pallikaranai,பள்ளிக்கரணை,Chennai
+Perambur,பெரம்பூர்,Chennai
+Perungudi,பெருங்குடி,Chennai
+Porur,போரூர்,Chennai
+Purasawalkam,புரசைவாக்கம்,Chennai
+Royapettah,ராயப்பேட்டை,Chennai
+Saidapet,சைதாப்பேட்டை,Chennai
+Sholinganallur,சோழிங்கநல்லூர்,Chennai
+T Nagar,தி.நகர்,Chennai
+Teynampet,தேனாம்பேட்டை,Chennai
+Thiruvanmiyur,திருவான்மியூர்,Chennai
+Thiruvottiyur,திருவொற்றியூர்,Chennai
+Thoraipakkam,துரைப்பாக்கம்,Chennai
+Tondiarpet,தண்டையார்பேட்டை,Chennai
+Triplicane,திருவல்லிக்கேணி,Chennai
+Vadapalani,வடபழனி,Chennai
+Valasaravakkam,வளசரவாக்கம்,Chennai
+Velachery,வேளச்சேரி,Chennai
+Villivakkam,வில்லிவாக்கம்,Chennai
+Virugambakkam,விருகம்பாக்கம்,Chennai
+Washermanpet,வண்ணாரப்பேட்டை,Chennai
+West Mambalam,மேற்கு மாம்பலம்,Chennai
+Kanchipuram,காஞ்சிபுரம்,Kancheepuram
+Kundrathur,குன்றத்தூர்,Kancheepuram
+Mangadu,மாங்காடு,Kancheepuram
+Sriperumbudur,ஸ்ரீபெரும்புதூர்,Kancheepuram
+Uthiramerur,உத்திரமேரூர்,Kancheepuram
+Walajabad,வாலாஜாபாத்,Kancheepuram
+Koyambedu,கோயம்பேடு,Chennai
+Medavakkam,மேடவாக்கம்,

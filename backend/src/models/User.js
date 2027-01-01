@@ -9,8 +9,8 @@ const userSchema = new mongoose.Schema(
     // Last 10 digits of the phone number, used to match emergency contacts who also use the app
     phoneKey: { type: String, index: true, sparse: true },
     role: { type: String, enum: ["user", "responder", "admin"], default: "user" },
-    // Push notification token (Firebase Cloud Messaging) registered by the mobile app
-    fcmToken: { type: String, select: false },
+    // Push token registered by the mobile app: an Expo push token ("ExponentPushToken[...]") or an FCM token
+    pushToken: { type: String, select: false },
   },
   { timestamps: true },
 );
@@ -40,7 +40,7 @@ userSchema.set("toJSON", {
   transform: (_doc, ret) => {
     ret.id = ret._id;
     delete ret.__v;
-    delete ret.fcmToken;
+    delete ret.pushToken;
     return ret;
   },
 });

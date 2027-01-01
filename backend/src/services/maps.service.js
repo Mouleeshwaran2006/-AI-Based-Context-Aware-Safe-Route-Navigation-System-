@@ -203,8 +203,20 @@ function buildSteps(osrmRoute) {
   });
 }
 
-async function getRouteAlternatives(source, destination) {
+const TRAVEL_MODES = ["DRIVE", "WALK"];
+
+async function getRouteAlternatives(source, destination, travelMode = "DRIVE") {
+  if (!TRAVEL_MODES.includes(travelMode)) {
+    throw new ApiError(400, `Unsupported travel mode "${travelMode}". Use DRIVE or WALK.`);
+  }
+  const walking = travelMode === "WALK";
   const crowFlyKm = haversineMeters(source, destination) / 1000;
+  if (walking && crowFlyKm > environment.maxWalkDistanceKm) {
+    throw new ApiError(
+      400,
+      `This walk is ${Math.round(crowFlyKm)} km in a straight line. Walking routes are limited to ${environment.maxWalkDistanceKm} km: choose driving for longer trips.`,
+    );
+  }
   if (crowFlyKm > environment.maxJourneyDistanceKm) {
     throw new ApiError(
       400,
@@ -213,7 +225,8 @@ async function getRouteAlternatives(source, destination) {
   }
 
   const coords = `${source.longitude},${source.latitude};${destination.longitude},${destination.latitude}`;
-  const url = new URL(`${environment.osrmBaseUrl}/route/v1/${environment.osrmProfile}/${coords}`);
+  const baseUrl = walking ? environment.osrmFootBaseUrl : environment.osrmBaseUrl;
+  const url = new URL(`${baseUrl}/route/v1/${environment.osrmProfile}/${coords}`);
   url.searchParams.set("alternatives", "3");
   url.searchParams.set("steps", "true");
   url.searchParams.set("geometries", "polyline");
@@ -228,7 +241,7 @@ async function getRouteAlternatives(source, destination) {
 
   const data = result.body;
   if (data?.code === "NoRoute" || (data?.code === "Ok" && (!data.routes || data.routes.length === 0))) {
-    throw new ApiError(404, "No drivable route was found between these two places.");
+    throw new ApiError(404, walking ? "No walkable route was found between these two places." : "No drivable route was found between these two places.");
   }
   if (!result.ok || data?.code !== "Ok" || !Array.isArray(data.routes)) {
     throw new ApiError(502, "The routing service could not calculate this journey.");

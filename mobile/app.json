@@ -1,14 +1,16 @@
 {
   "expo": {
     "name": "SafeRoute",
-    "slug": "mobile-temp",
+    "slug": "saferoute",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "mobiletemp",
+    "scheme": "saferoute",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.saferoute.womensafety",
+      "supportsTablet": false
     },
     "android": {
       "package": "com.saferoute.womensafety",
@@ -18,7 +20,17 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "CAMERA",
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "output": "static",
@@ -33,7 +45,23 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "SafeRoute uses your location to guide you along the safest route and to share it with your emergency contacts when you press SOS."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "SafeRoute lets you attach a photo of a place so others can see road conditions.",
+          "cameraPermission": "SafeRoute lets you take a photo of a place so others can see road conditions.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-notifications",
+      "expo-dev-client"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -1,4 +1,5 @@
 import type { Coordinate, HeatmapData, RouteOption } from '../../types/route';
+import type { RoutePhoto } from '../../services/photos';
 import { levelColor, riskColor, type MapStatePayload } from './leafletHtml';
 
 export type MapInputs = {
@@ -8,6 +9,7 @@ export type MapInputs = {
   selectedRouteId: string | null;
   currentPosition?: Coordinate | null;
   heatmap?: HeatmapData | null;
+  photos?: RoutePhoto[];
 };
 
 export function toMapState({
@@ -17,12 +19,19 @@ export function toMapState({
   selectedRouteId,
   currentPosition,
   heatmap,
+  photos,
 }: MapInputs): MapStatePayload {
   return {
     origin,
     destination,
     current: currentPosition ?? null,
     selectedRouteId,
+    photos: photos && photos.length
+      ? {
+          key: photos.map((p) => p._id).join(','),
+          items: photos.map((p) => ({ id: p._id, latitude: p.location.latitude, longitude: p.location.longitude })),
+        }
+      : null,
     heat: heatmap
       ? {
           id: heatmap.id,

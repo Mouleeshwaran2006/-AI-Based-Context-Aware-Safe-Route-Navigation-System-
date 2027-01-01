@@ -45,6 +45,19 @@ Fair-use note: the public OSRM and Nominatim servers are for demos and student p
 - **The AI model now understands approximate locations** (vague reports spread wider and count less per point; routes show "location is approximate"); provenance flows to the app, which labels the data "Media reports" with an honest caveat.
 - 25 new tests (AI service now 66, backend 60 with a database).
 
+## 9. Sixth pass: focus on Chennai, Kancheepuram and Chengalpattu districts
+- **Region config + district-aware tools**: `regions.json`; `build_gazetteer` (every locality of the three districts from OpenStreetMap, with Tamil names, coordinates, district); statewide feeds filtered to the districts; builder refuses places outside them and sets precision by kind of place; records carry a `district`.
+- **Coverage report** (`news_coverage`): per district, which places have data and which do not. No data is shown as "limited data", never as safe.
+- **More website types**: news sitemaps; district-specific Google News backfill queries (off by default).
+- **Social media is deliberately not scraped** (terms, privacy law, bad data). The permitted route is a **community report form** + `community_import` (consent required, free text never copied, still human-reviewed).
+- Tests: AI service now 83 (new: 18 for the district layer and importer).
+
+## 10. Seventh pass: why so few candidates, and backfill
+- Your first run: 1,069 places built from OpenStreetMap (so the live download works), 5 candidates, 0 covered places (expected before any incident is built).
+- A live feed only shows the latest stories, so reaching 2025-2026 needs backfill. New: a per-feed **funnel table** after every run, `--wayback` (Internet Archive copies of publisher feeds, in bounded date chunks), `--backfill` (Google News month searches, off by default).
+- Correction: my earlier advice to "run weekly to cover 2026" was wrong this late in December 2026.
+- Tests: AI service now 90.
+
 ## 7. Fourth pass (after you set up Firebase and Atlas)
 Built on top of your `main` (including your severity fix and the WebView pin).
 - **Phone-build readiness**: location/camera/photo permission texts (iOS needs them), exact Android permissions (microphone explicitly removed), iOS bundle id, proper app name/scheme (`saferoute`), `eas.json` build profiles, `expo-dev-client`, screen stays awake while navigating.

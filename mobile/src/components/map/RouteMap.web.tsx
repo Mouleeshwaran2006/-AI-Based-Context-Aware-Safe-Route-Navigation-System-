@@ -14,12 +14,14 @@ export default function RouteMap({
   onRouteSelect,
   currentPosition,
   heatmap,
+  photos,
+  onPhotoSelect,
 }: RouteMapProps) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [ready, setReady] = useState(false);
   const state = useMemo(
-    () => toMapState({ origin, destination, routes, selectedRouteId, currentPosition, heatmap }),
-    [origin, destination, routes, selectedRouteId, currentPosition, heatmap],
+    () => toMapState({ origin, destination, routes, selectedRouteId, currentPosition, heatmap, photos }),
+    [origin, destination, routes, selectedRouteId, currentPosition, heatmap, photos],
   );
 
   useEffect(() => {
@@ -31,13 +33,16 @@ export default function RouteMap({
         if (message.type === 'routeSelect' && typeof message.id === 'string') {
           onRouteSelect(message.id);
         }
+        if (message.type === 'photoSelect' && typeof message.id === 'string') {
+          onPhotoSelect?.(message.id);
+        }
       } catch {
         // ignore messages that are not ours
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [onRouteSelect]);
+  }, [onRouteSelect, onPhotoSelect]);
 
   useEffect(() => {
     if (!ready) return;

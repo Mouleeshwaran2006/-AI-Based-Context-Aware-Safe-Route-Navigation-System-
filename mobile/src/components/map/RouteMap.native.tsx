@@ -33,12 +33,14 @@ export default function RouteMap({
   onRouteSelect,
   currentPosition,
   heatmap,
+  photos,
+  onPhotoSelect,
 }: RouteMapProps) {
   const webRef = useRef<MapWebViewHandle>(null);
   const [ready, setReady] = useState(false);
   const state = useMemo(
-    () => toMapState({ origin, destination, routes, selectedRouteId, currentPosition, heatmap }),
-    [origin, destination, routes, selectedRouteId, currentPosition, heatmap],
+    () => toMapState({ origin, destination, routes, selectedRouteId, currentPosition, heatmap, photos }),
+    [origin, destination, routes, selectedRouteId, currentPosition, heatmap, photos],
   );
 
   useEffect(() => {
@@ -52,6 +54,9 @@ export default function RouteMap({
       if (message.type === 'ready') setReady(true);
       if (message.type === 'routeSelect' && typeof message.id === 'string') {
         onRouteSelect(message.id);
+      }
+      if (message.type === 'photoSelect' && typeof message.id === 'string') {
+        onPhotoSelect?.(message.id);
       }
     } catch {
       // ignore malformed messages

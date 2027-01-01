@@ -7,6 +7,7 @@ const journeySchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
     source: point,
     destination: point,
+    travelMode: { type: String, enum: ["DRIVE", "WALK"], default: "DRIVE" },
     selectedRouteId: String,
     routeName: String,
     // null when the AI service was unavailable: never invent a score

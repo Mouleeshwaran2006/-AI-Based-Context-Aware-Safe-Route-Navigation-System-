@@ -34,7 +34,16 @@ If a map provider fails, the API returns an error. It never invents routes.
 | `GET /api/incidents/review/queue`, `PATCH /api/incidents/:id/review` | admin/responder | verify or reject |
 | `POST/PATCH/GET /api/sos` | required | emergency alerts |
 | `/api/emergency-contacts` | required | contacts |
-| `PUT /api/auth/device-token` | required | FCM token (optional push) |
+| `PUT /api/auth/device-token` | required | Expo (or FCM) push token for SOS alerts |
+| `GET /api/safety/heatmap` | optional | risk grid for the map heatmap |
+| `POST /api/photos` | required | upload a photo (base64): resized, metadata stripped, starts `pending` |
+| `POST /api/photos/along-route` | optional | approved photos near a route |
+| `GET /api/photos/:id/thumb`, `/image` | public if approved | binary images (owner/reviewer only while pending) |
+| `POST /api/photos/:id/flag`, `DELETE /api/photos/:id` | required | report abuse / delete own photo |
+| `/api/photos/review/queue`, `PATCH /api/photos/:id/review` | admin/responder | moderate photos |
+
+`POST /api/routes` accepts `travelMode: "DRIVE" | "WALK"`. Walking uses OSM's foot routing server
+(`OSRM_FOOT_BASE_URL`); the public demo server only has cars.
 
 When the AI service is down, routes come back with `safetyScore: null` and
 `riskLevel: "UNKNOWN"`. Stateful endpoints return **503** when MongoDB is down.
@@ -47,6 +56,11 @@ Connect with `auth: { token: <Firebase ID token> }`, emit `journey:join {journey
 ## Making someone an admin (to review incident reports)
 ```sh
 npm run make-admin -- you@example.com
+```
+
+## Check your configuration
+```sh
+npm run check-env
 ```
 
 ## Tests

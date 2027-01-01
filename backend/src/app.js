@@ -11,6 +11,7 @@ const routeRoutes = require("./routes/route.routes");
 const reportRoutes = require("./routes/reportRoutes");
 const sosRoutes = require("./routes/sos.routes");
 const safetyRoutes = require("./routes/safety.routes");
+const photoRoutes = require("./routes/photo.routes");
 const emergencyContactRoutes = require("./routes/emergencyContact.routes");
 const errorMiddleware = require("./middleware/error.middleware");
 const { globalLimiter } = require("./middleware/rateLimit.middleware");
@@ -32,6 +33,8 @@ app.use(
 );
 
 if (process.env.NODE_ENV !== "test") app.use(morgan("dev"));
+// Photos arrive as base64 JSON, so this one prefix gets a larger body limit (parsed before the global 1 MB parser)
+app.use("/api/photos", express.json({ limit: "9mb" }));
 app.use(express.json({ limit: "1mb" }));
 app.use(globalLimiter);
 
@@ -56,6 +59,7 @@ app.use("/api/routes", routeRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/sos", sosRoutes);
 app.use("/api/safety", safetyRoutes);
+app.use("/api/photos", photoRoutes);
 app.use("/api/emergency-contacts", emergencyContactRoutes);
 
 app.use((_req, res) => res.status(404).json({ success: false, message: "API endpoint not found." }));

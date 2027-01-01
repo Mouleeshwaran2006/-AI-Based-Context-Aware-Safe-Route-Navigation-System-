@@ -13,6 +13,22 @@ Realistic size: **hundreds** of incidents over two years for one city, not thous
 rule-based scoring and hotspot maps; it is **too small to train or evaluate XGBoost honestly**, so do not
 run `train_risk_model` on it.
 
+## 1b. Scope: Chennai, Kancheepuram and Chengalpattu districts
+Everything is limited to these three districts (`data/news/regions.json`). To make "all areas" something you can
+measure instead of assume:
+1. **Build the complete place list once** (needs internet): `python -m training.build_gazetteer`. It downloads every city,
+   town, suburb, neighbourhood and village inside each district's boundary from OpenStreetMap, with Tamil names and
+   coordinates, into `data/news/gazetteer_chennai_region.csv`. The tools then use it automatically. (Until you run it,
+   the small starter list is used; it was written from memory, so treat its districts as unchecked.)
+2. Reviewers pick `area` from that list. An area outside the three districts is refused with the reason (for example Avadi
+   and Poonamallee are in Tiruvallur district). Place coordinates come from the list, with a precision that depends on the
+   kind of place (neighbourhood 600 m, suburb 1 km, town 2.5 km, city 4 km).
+3. Statewide feeds (`scope: state`) only keep stories that name a place or district of the project; city editions keep everything.
+4. After building, run `python -m training.news_coverage`: per district it shows how many places have at least one incident and
+   which large places have none (`data/news/coverage.csv`). **Expect uneven coverage**: busy parts of Chennai will have many
+   reports, rural parts of Chengalpattu and Kancheepuram few. A place with no data is shown in the app as "limited data",
+   never as "safe". Use the gap list to decide where to look next (local Tamil papers, police press notes, the community form).
+
 ## 2. Is it allowed? (not legal advice: check your institution's rules)
 - **Use the feeds the publishers provide** (RSS/Atom). Do not scrape article pages or bypass paywalls. The tool
   reads feeds only, checks each site's `robots.txt` first, sends an identifying User-Agent and waits between requests.
@@ -28,16 +44,71 @@ run `train_risk_model` on it.
 ## 3. Where the data comes from
 | Source | How | Notes |
 |---|---|---|
-| The Hindu (Chennai, Coimbatore, Madurai, Tiruchirappalli), Times of India (Chennai), DT Next (Chennai, Tamil Nadu) | official RSS feeds already listed in `data/news/feeds.json` (checked Dec 2026) | feeds show only the **latest items**, so run the collector regularly |
+| The Hindu (Chennai, Tamil Nadu, Coimbatore, Madurai, Tiruchirappalli), DT Next (Chennai, Tamil Nadu); Times of India (Chennai, Coimbatore) is listed but **disabled by default** because its RSS terms allow personal use only | official RSS feeds in `data/news/feeds.json`, addresses cross-checked against Feeder's lists (checked Oct 2026). **I did not read The Hindu's or DT Next's terms: you must, before enabling a feed.** | feeds show only the **latest items**, so run the collector regularly |
 | TV channels / Tamil dailies | many channels publish a YouTube feed: `https://www.youtube.com/feeds/videos.xml?channel_id=<ID>` (find the ID on the channel's About tab). For dailies (Dinamalar, Dinamani, Daily Thanthi, Dinakaran) look for an RSS link on the site. | add entries to `feeds.json`; if a site has no feed, **do not scrape it**: read it by hand instead |
 | Blogs | any blog with an RSS/Atom feed | quality varies: the human review decides |
 | Earlier months of 2025 | (a) hand search on the outlets' own websites, adding rows to the sheet; (b) the optional month-by-month Google News search backfill (`google_news` entries, disabled by default) | (b) returns headlines and links only, may be blocked by robots.txt (the tool then skips it), and you must read Google's terms before enabling it |
 
-Start collecting **now** and run it every week: that is the cheapest way to get complete 2026 coverage.
+### Social media and "many websites"
+- **Websites without RSS:** many publish a *news sitemap* (title, date, link of recent articles). The tool reads those too
+  (`"type": "news_sitemap"`). If a site offers neither RSS nor a sitemap, **do not scrape it**; read it by hand and add rows.
+- **Blogs:** worth adding only if they have a feed. A scan of the public "Chennai blogs" feed lists (Dec 2026) found food,
+  business, marketing and property blogs, and no local crime or safety blogs, so do not expect much here.
+- **Social media (X/Twitter, Facebook, Instagram, WhatsApp, Telegram, Reddit): not collected, on purpose.** Their terms forbid
+  automated collection (the tool's robots.txt check refuses them), most groups are private, and posts mix personal data,
+  rumours and accusations about named people. Collecting them could also breach data-protection law (India's DPDP Act 2023) and
+  get your accounts banned. It also gives poor data: unverified, duplicated, often old.
+- **What IS allowed and works better:** (1) read the official accounts and press pages of Greater Chennai Police, Tambaram,
+  Avadi, Chengalpattu and Kancheepuram police by hand and add rows; (2) news channels' YouTube feeds (titles only) for TV
+  coverage; (3) **a community form** (below): people who want to report an incident tell you directly, with consent. Share the
+  form link in college and community groups. That is how social media becomes a *legitimate* source.
+
+### Community report form (Google Form)
+Questions (keep the wording: the importer finds answers by these titles) and settings:
+| Question | Type |
+|---|---|
+| What happened? | multiple choice: Chain/phone/bag snatching; Harassment / stalking / molestation; Physical attack or robbery; Theft or pickpocketing; Poor lighting / isolated road; Other |
+| When did it happen (date) | date |
+| Time of day | dropdown: morning, afternoon, evening, night, late_night |
+| Area / locality | short answer (give the link to your place list) |
+| Road or landmark | short answer, optional |
+| Consent | checkbox: "Yes, I agree: I am sharing this voluntarily, it contains no names or phone numbers, and I understand it will be reviewed and used anonymously at area level in a college safety project." |
+
+Settings: **do not collect email addresses**, and **do not add a free-text "details" question** (data you do not collect cannot leak).
+Put at the top: voluntary, anonymous, not an emergency service (call 112), how to ask for removal. Then:
+```bash
+python -m training.community_import --input form_responses.csv
+```
+Only responses with consent are imported; each becomes a row in the same review sheet (nothing is included until a person reviews it).
+
+### Why a normal run finds only a handful, and how to reach 2025-2026
+A feed shows only the newest ~60 stories, so one run sees a few days of news and, after the crime-keyword filter, a handful
+of candidates. (Running it weekly from now only adds new weeks: it does not go back through 2025-2026.) Read the table the
+collector prints at the end of every run: it shows, for each feed, where the stories went
+(`old/odd` = outside the dates or undated, `no crime word`, `cyber`, `known` = already in the sheet, `other dist.` = statewide
+story not about your districts, `NEW`). That tells you whether the problem is the feed, the filter or the dates.
+
+To go back in time, in order of effort:
+1. **Archived copies of the same publisher feeds (recommended first).** The Internet Archive keeps saved copies of feeds; reading
+   them brings back the headlines that were on the feed in 2025-2026. Try one quarter first:
+   `python -m training.news_collect --from 2025-01-01 --to 2025-03-31 --wayback`
+   It reads one saved copy every 2 days (`--wayback-step`), at most 300 per feed per run (`--max-snapshots`), politely, and the
+   publisher's robots.txt is still checked. It is slow: run quarter-sized date ranges one at a time (about 45 copies per feed
+   at the default interval). A range that would exceed the cap is truncated; choose smaller date ranges to cover the rest.
+   Repeating the same range is safe and skips candidate links already collected, but does not automatically advance to later
+   archive copies. Not every day was saved, so expect gaps: say so in your report.
+2. **Google News month-by-month search** (`--backfill`): headlines and links only; read Google's terms first; the robots.txt check
+   skips it if it is not allowed.
+3. **By hand:** use the search box on each outlet's website (for example "Chengalpattu chain snatching") and add rows to the sheet.
+4. **The community form**, and the police press pages, read by hand.
+Everything found this way goes through the same human review, so a wrong keyword or a duplicate costs only a few seconds.
 
 ## 4. Step by step
 ```bash
 cd ai-service
+# 0. Once: the complete place list for the three districts from OpenStreetMap
+python -m training.build_gazetteer
+
 # 1. Collect candidates (safe to repeat: it only ADDS rows and never touches your review columns)
 python -m training.news_collect --from 2025-01-01 --to 2026-12-31
 #    -> data/news/candidates.csv
@@ -45,13 +116,14 @@ python -m training.news_collect --from 2025-01-01 --to 2026-12-31
 # 2. Review (section 5). Easiest for a team: upload candidates.csv to Google Sheets, review together,
 #    download as CSV and replace the file. Keep the header row unchanged.
 
-# 3. Build the dataset
-python -m training.news_build --city chennai --from 2025-01-01 --to 2026-12-31
+# 3. Build the dataset (add --allow-unlisted only if a place is missing from the list)
+python -m training.news_build --from 2025-01-01 --to 2026-12-31
+python -m training.news_coverage        # which areas still have no data?
 #    -> data/processed/incidents.csv  +  incidents.csv.meta.json (dataset card)  +  data/news/rejected.csv
 
 # 4. Restart the AI service and open http://localhost:8000/model-info : it should say "Media reported ..."
 ```
-Sharing with teammates: `data/news/candidates.csv` (your review sheet) is normal to commit. The built dataset in `data/processed/`
+Sharing with teammates: keep `data/news/candidates.csv` **private**: it holds other publishers' headlines and links, and e.g. the Times of India's RSS terms allow personal use only and forbid hosting or aggregating their feeds. It is git-ignored; share it through a private Google Sheet. Do not publish it, and do not put headlines in your public repo or app. The built dataset in `data/processed/`
 is git-ignored by default; to share it on purpose use `git add -f data/processed/incidents.csv data/processed/incidents.csv.meta.json`
 (it holds only area-level facts, no personal data). Never commit third-party downloaded datasets to this public repository.
 
@@ -68,7 +140,7 @@ Open each link, read the article, then fill these columns. Leave `include` blank
 | `severity` | 1 petty/no injury, 2 theft without violence, 3 snatching, robbery or harassment, 4 physical attack/weapon, 5 grievous harm, kidnapping, sexual violence |
 | `incident_date` | when it **happened** (`2025-03-14`). If the article does not say, leave blank: the publication date is used and counted in the dataset card |
 | `time_of_day` | `21`, `9 pm`, or `night`, `evening`, `morning`, `afternoon`, `late_night`. Blank if unknown |
-| `area` | a locality from `gazetteer_chennai.csv` (add new ones to that file) |
+| `area` | a place from the gazetteer (it must belong to Chennai, Kancheepuram or Chengalpattu district) |
 | `road_or_landmark` | e.g. `Koyambedu bus stand` if the article names one. Blank if not |
 | `lat`, `lon` | only if you looked the exact spot up on openstreetmap.org. Normally leave blank |
 | `sensitive` | `yes` for sexual violence/molestation (default is taken from the suggestion). Never `no` for those |

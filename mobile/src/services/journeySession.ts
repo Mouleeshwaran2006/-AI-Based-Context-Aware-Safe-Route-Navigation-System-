@@ -1,7 +1,8 @@
-import type { AiStatus, Coordinate, RouteOption } from '../types/route';
+import type { AiStatus, Coordinate, RouteOption, TravelMode } from '../types/route';
 
 /** What the map screen hands to the journey screen (kept in memory; not persisted). */
 export type JourneySession = {
+  travelMode: TravelMode;
   route: RouteOption;
   origin: Coordinate;
   destination: Coordinate;

@@ -6,7 +6,7 @@ const A = { latitude: 13.0067, longitude: 80.2033 };
 const B = { latitude: 13.0405, longitude: 80.2337 };
 
 test("maps service (OSRM + Nominatim, no Google)", async (t) => {
-  const calls = { osrm: [], nominatim: [] };
+  const calls = { osrm: [], foot: [], nominatim: [] };
   let osrmMode = "ok";
   let nominatimMode = "ok";
 
@@ -28,9 +28,18 @@ test("maps service (OSRM + Nominatim, no Google)", async (t) => {
     },
   });
   t.after(() => mock.close());
+  // A separate server stands in for the FOSSGIS foot server, so we can prove which one is used
+  const foot = await start({
+    handler: (req, res) => {
+      calls.foot.push(new URL(req.url, "http://x"));
+      return json(res, 200, { code: "Ok", routes: [{ ...osrmRoute(line(A, B, 10)), distance: 6100, duration: 4400 }] });
+    },
+  });
+  t.after(() => foot.close());
 
   process.env.OSRM_BASE_URL = mock.url;
   process.env.NOMINATIM_BASE_URL = mock.url;
+  process.env.OSRM_FOOT_BASE_URL = foot.url;
   process.env.GEOCODER_USER_AGENT = "TestAgent/1.0 (tests)";
   process.env.GEOCODER_MIN_INTERVAL_MS = "1";
   process.env.MAPS_TIMEOUT_MS = "2000";
@@ -70,6 +79,24 @@ test("maps service (OSRM + Nominatim, no Google)", async (t) => {
     const before = calls.osrm.length;
     await assert.rejects(maps.getRouteAlternatives(A, { latitude: 28.6, longitude: 77.2 }), (e) => e.statusCode === 400);
     assert.equal(calls.osrm.length, before);
+  });
+
+  await t.test("WALK uses the dedicated foot server, DRIVE never does", async () => {
+    const before = { car: calls.osrm.length, foot: calls.foot.length };
+    const walking = await maps.getRouteAlternatives(A, B, "WALK");
+    assert.equal(calls.foot.length, before.foot + 1);
+    assert.equal(calls.osrm.length, before.car, "walking must not touch the car-only server");
+    assert.equal(walking[0].durationSeconds, 4400);
+    await maps.getRouteAlternatives(A, B, "DRIVE");
+    assert.equal(calls.foot.length, before.foot + 1);
+    assert.equal(calls.osrm.length, before.car + 1);
+  });
+
+  await t.test("walking is limited to a realistic distance, unknown modes are rejected", async () => {
+    const before = calls.foot.length;
+    await assert.rejects(maps.getRouteAlternatives(A, { latitude: 13.5, longitude: 80.5 }, "WALK"), (e) => e.statusCode === 400 && /Walking routes are limited/.test(e.message));
+    await assert.rejects(maps.getRouteAlternatives(A, B, "FLY"), (e) => e.statusCode === 400);
+    assert.equal(calls.foot.length, before);
   });
 
   await t.test("geocodes with an identifying User-Agent, India bias, and caches", async () => {

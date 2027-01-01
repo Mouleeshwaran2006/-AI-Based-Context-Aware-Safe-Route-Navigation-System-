@@ -8,8 +8,8 @@ const geocode = asyncHandler(async (req, res) => {
 });
 
 const getRoutes = asyncHandler(async (req, res) => {
-  const { source, destination, hour, departureTime } = req.body;
-  const plan = await planRoutes(source, destination, { hour, departureTime });
+  const { source, destination, hour, departureTime, travelMode } = req.body;
+  const plan = await planRoutes(source, destination, { hour, departureTime }, travelMode);
   const routes = plan.routes.map(({ coordinates, ...route }) => route); // clients decode encodedPolyline
   res.json({
     success: true,
@@ -18,6 +18,7 @@ const getRoutes = asyncHandler(async (req, res) => {
     aiExplanation: plan.aiExplanation,
     aiStatus: plan.aiStatus,
     hour: plan.hour,
+    travelMode: plan.travelMode,
     communityDataUsed: plan.communityDataUsed,
   });
 });
